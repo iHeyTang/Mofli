@@ -1,0 +1,80 @@
+{
+  "name": "Orbit Stars",
+  "id": "orbit-stars",
+  "mount": "character.orbit",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "star-1",
+        "z": 0.4,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, -1.15, -0.58],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.17 Q 0.028 -0.028 0.17 0 Q 0.028 0.028 0 0.17 Q -0.028 0.028 -0.17 0 Q -0.028 -0.028 0 -0.17 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.036
+        }
+      },
+      {
+        "id": "star-2",
+        "z": 0.3,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, 1.15, -0.45],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.13 Q 0.022 -0.022 0.13 0 Q 0.022 0.022 0 0.13 Q -0.022 0.022 -0.13 0 Q -0.022 -0.022 0 -0.13 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.032
+        }
+      },
+      {
+        "id": "star-3",
+        "z": -0.3,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, 0.2, 0.78],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.1 Q 0.018 -0.018 0.1 0 Q 0.018 0.018 0 0.1 Q -0.018 0.018 -0.1 0 Q -0.018 -0.018 0 -0.1 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.028
+        }
+      }
+    ],
+    "variables": {
+      "a1": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.85] }, 2.1] },
+      "a2": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.85] }, 4.2] },
+      "a3": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.85] }, 0.1] }
+    },
+    "channels": [
+      { "path": ["nodes", 0, "localTransform", 4], "value": { "op": "mul", "args": [1.2, { "op": "cos", "args": [{ "variable": "a1" }] }] } },
+      { "path": ["nodes", 0, "localTransform", 5], "value": { "op": "add", "args": [-0.36, { "op": "mul", "args": [0.22, { "op": "sin", "args": [{ "variable": "a1" }] }] }] } },
+      { "path": ["nodes", 0, "z"], "value": { "op": "mul", "args": [0.95, { "op": "sin", "args": [{ "variable": "a1" }] }] } },
+      { "path": ["nodes", 1, "localTransform", 4], "value": { "op": "mul", "args": [1.22, { "op": "cos", "args": [{ "variable": "a2" }] }] } },
+      { "path": ["nodes", 1, "localTransform", 5], "value": { "op": "add", "args": [-0.14, { "op": "mul", "args": [-0.24, { "op": "sin", "args": [{ "variable": "a2" }] }] }] } },
+      { "path": ["nodes", 1, "z"], "value": { "op": "mul", "args": [0.95, { "op": "sin", "args": [{ "variable": "a2" }] }] } },
+      { "path": ["nodes", 2, "localTransform", 4], "value": { "op": "mul", "args": [1.14, { "op": "cos", "args": [{ "variable": "a3" }] }] } },
+      { "path": ["nodes", 2, "localTransform", 5], "value": { "op": "add", "args": [-0.52, { "op": "mul", "args": [0.18, { "op": "sin", "args": [{ "variable": "a3" }] }] }] } },
+      { "path": ["nodes", 2, "z"], "value": { "op": "mul", "args": [0.9, { "op": "sin", "args": [{ "variable": "a3" }] }] } }
+    ]
+  }
+}

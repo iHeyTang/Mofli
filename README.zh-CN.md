@@ -48,7 +48,7 @@ npm run check        # 校验资源与宠物配置
 npm run export:pet   # 导出可接入业务项目的宠物运行包
 ```
 
-只开发皮肤或饰品时，创建命令可改用 `--type skin --rig bloub`、`--type skin --rig mew` 或 `--type attachment`。详细步骤见 [创作者工作流](docs/creator-workflow.md)。
+只开发皮肤或饰品时，创建命令可改用 `--type skin --rig bloub` 或 `--type attachment`。详细步骤见 [创作者工作流](docs/creator-workflow.md)。
 
 ## 在业务项目中使用
 

@@ -1,0 +1,103 @@
+{
+  "name": "Beret",
+  "id": "beret",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.15
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "body-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0.02, -0.09, 0.08],
+          "rBottom": 0.32,
+          "rTop": 0.42,
+          "yBottom": 0,
+          "yTop": -0.115,
+          "bulge": 0.43,
+          "dome": 0.155,
+          "depthRatio": 0.88,
+          "tiltX": 0.32,
+          "tiltZ": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "body",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0.02, -0.09, 0.08],
+          "rBottom": 0.32,
+          "rTop": 0.42,
+          "yBottom": 0,
+          "yTop": -0.115,
+          "bulge": 0.43,
+          "dome": 0.155,
+          "depthRatio": 0.88,
+          "tiltX": 0.32,
+          "tiltZ": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "brim-seam",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0.02, -0.09, 0.08],
+          "rBottom": 0.345,
+          "rTop": 0.42,
+          "yBottom": -0.052,
+          "yTop": -0.115,
+          "depthRatio": 0.88,
+          "tiltX": 0.32,
+          "tiltZ": 0.14,
+          "part": "frontRim"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "stem",
+        "geometry": {
+          "kind": "tube",
+          "points": [
+            [0.056, -0.336, 0.16, 0.028],
+            [0.068, -0.382, 0.174, 0.02],
+            [0.088, -0.415, 0.184, 0.017],
+            [0.118, -0.432, 0.188, 0.015]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      }
+    ]
+  }
+}

@@ -11,7 +11,7 @@ import {
 } from "@mofli/grove/rigs/bloub";
 import { BotEngine } from "../packages/grove/dist/rigs/bloub/vendor/engine.js";
 test("all 14 isolated states preserve upstream geometry and resources", () => {
-  for (const state of bloubStates) {
+  for (const state of bloubStates.slice(0, 14)) {
     const engine = new PetEngine(bloubRig, {
         ...bloubSkin,
         parameters: { state: state.index },
@@ -84,8 +84,8 @@ function assertFramesClose(a, b, path = "") {
 
 test("all 196 manual state pairs use upstream pose morphs, including interrupted transitions", () => {
   const skinFor = (s) => ({ ...bloubSkin, parameters: { state: s.index } });
-  for (const from of bloubStates)
-    for (const to of bloubStates) {
+  for (const from of bloubStates.slice(0, 14))
+    for (const to of bloubStates.slice(0, 14)) {
       const engine = new PetEngine(bloubRig, skinFor(from), {
         transitionDuration: 0.45,
       });

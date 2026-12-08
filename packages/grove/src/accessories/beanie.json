@@ -1,0 +1,110 @@
+{
+  "name": "Beanie",
+  "id": "beanie",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.16
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "pom-halo",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.44, -0.01],
+          "rx": 0.12,
+          "ry": 0.112,
+          "rz": 0.112
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "dome-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.05, 0.05],
+          "rBottom": 0.425,
+          "rTop": 0.42,
+          "yBottom": 0.04,
+          "yTop": -0.08,
+          "bulge": 0.425,
+          "dome": 0.245,
+          "depthRatio": 0.88,
+          "tiltX": 0.26,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "pom",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.44, -0.01],
+          "rx": 0.12,
+          "ry": 0.112,
+          "rz": 0.112
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "dome",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.05, 0.05],
+          "rBottom": 0.425,
+          "rTop": 0.42,
+          "yBottom": 0.04,
+          "yTop": -0.08,
+          "bulge": 0.425,
+          "dome": 0.245,
+          "depthRatio": 0.88,
+          "tiltX": 0.26,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "cuff-band",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.05, 0.05],
+          "rBottom": 0.432,
+          "rTop": 0.426,
+          "yBottom": -0.042,
+          "yTop": -0.084,
+          "depthRatio": 0.88,
+          "tiltX": 0.26,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

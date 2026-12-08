@@ -1,5 +1,5 @@
 {
-  "name": "Cream Halo",
+  "name": "Halo",
   "id": "halo",
   "mount": "head.crown",
   "slot": "head.overlay",
@@ -8,67 +8,116 @@
       "min": 0.6,
       "max": 1.4,
       "default": 1
+    },
+    "hoverHeight": {
+      "min": 0.12,
+      "max": 0.6,
+      "default": 0.36
     }
   },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
   "scene": {
     "version": 1,
     "nodes": [
       {
-        "kind": "mesh",
-        "id": "surface-",
-        "cull": "negative",
-        "seamWidth": 0.24,
-        "faces": [
-          {
-            "kind": "torus",
-            "offset": [
-              0,
-              -0.43,
-              0
-            ],
-            "radius": 0.45,
-            "tubeRadius": 0.06,
-            "tubeHeight": 0.055,
-            "depthRatio": 0.7,
-            "yWave": 0.15,
-            "colors": [
-              "#ffd967",
-              "#ffd967",
-              "#ffd967",
-              "#ffd967",
-              "#ffeca0",
-              "#ffeca0",
-              "#ffeca0",
-              "#ffeca0",
-              "#fff8d4",
-              "#fff8d4",
-              "#fff8d4",
-              "#fff8d4"
-            ]
-          }
-        ]
+        "id": "ring-back-halo",
+        "slot": "head.behind",
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": -0.08,
+          "rx": 0.39,
+          "ry": 0.24,
+          "z": 0.06,
+          "plane": "xz",
+          "tiltX": 0.58,
+          "arc": "back"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.074,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "ring-back",
+        "slot": "head.behind",
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": -0.08,
+          "rx": 0.39,
+          "ry": 0.24,
+          "z": 0.06,
+          "plane": "xz",
+          "tiltX": 0.58,
+          "arc": "back"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.036,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "ring-front-halo",
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": -0.08,
+          "rx": 0.39,
+          "ry": 0.24,
+          "z": 0.06,
+          "plane": "xz",
+          "tiltX": 0.58,
+          "arc": "front"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.08,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "ring-front",
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": -0.08,
+          "rx": 0.39,
+          "ry": 0.24,
+          "z": 0.06,
+          "plane": "xz",
+          "tiltX": 0.58,
+          "arc": "front"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.044,
+          "stroke-linecap": "round"
+        }
       }
     ],
     "variables": {
-      "breath": {
+      "hover": {
         "op": "add",
         "args": [
-          1,
+          -0.08,
           {
             "op": "mul",
             "args": [
-              0.014,
+              0.025,
               {
                 "op": "sin",
                 "args": [
                   {
                     "op": "mul",
-                    "args": [
-                      {
-                        "time": true
-                      },
-                      1.4
-                    ]
+                    "args": [{ "time": true }, 1.6]
                   }
                 ]
               }
@@ -78,66 +127,10 @@
       }
     },
     "channels": [
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          0,
-          "radius"
-        ],
-        "value": {
-          "op": "mul",
-          "args": [
-            0.45,
-            {
-              "parameter": "size"
-            },
-            {
-              "variable": "breath"
-            }
-          ]
-        }
-      },
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          0,
-          "tubeRadius"
-        ],
-        "value": {
-          "op": "mul",
-          "args": [
-            0.06,
-            {
-              "parameter": "size"
-            },
-            {
-              "variable": "breath"
-            }
-          ]
-        }
-      },
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          0,
-          "tubeHeight"
-        ],
-        "value": {
-          "op": "mul",
-          "args": [
-            0.055,
-            {
-              "parameter": "size"
-            }
-          ]
-        }
-      }
+      { "path": ["nodes", 0, "geometry", "cy"], "value": { "variable": "hover" } },
+      { "path": ["nodes", 1, "geometry", "cy"], "value": { "variable": "hover" } },
+      { "path": ["nodes", 2, "geometry", "cy"], "value": { "variable": "hover" } },
+      { "path": ["nodes", 3, "geometry", "cy"], "value": { "variable": "hover" } }
     ]
   }
 }

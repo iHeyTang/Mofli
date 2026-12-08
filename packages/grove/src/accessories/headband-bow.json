@@ -1,0 +1,213 @@
+{
+  "name": "Headband Bow",
+  "id": "headband-bow",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.1
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "wing-l-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.055, -0.14, 0.08, 0.055],
+            [-0.31, -0.26, 0.01, 0.11],
+            [-0.33, -0.09, 0.02, 0.105]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "wing-r-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.055, -0.14, 0.08, 0.055],
+            [0.31, -0.26, 0.01, 0.11],
+            [0.33, -0.09, 0.02, 0.105]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "wing-l",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.055, -0.14, 0.08, 0.055],
+            [-0.31, -0.26, 0.01, 0.11],
+            [-0.33, -0.09, 0.02, 0.105]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "wing-r",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.055, -0.14, 0.08, 0.055],
+            [0.31, -0.26, 0.01, 0.11],
+            [0.33, -0.09, 0.02, 0.105]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "fold-l",
+        "z": 0.125,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.13 -0.145 Q -0.21 -0.165 -0.27 -0.16"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "fold-r",
+        "z": 0.125,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.13 -0.145 Q 0.21 -0.165 0.27 -0.16"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "knot-sep",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.14, 0.11],
+          "rx": 0.095,
+          "ry": 0.09,
+          "rz": 0.075
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.042
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      },
+      {
+        "id": "knot",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.14, 0.11],
+          "rx": 0.095,
+          "ry": 0.09,
+          "rz": 0.075
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.018,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.04,
+          "twitch": 0,
+          "pivot": [0, -0.1]
+        }
+      }
+    ]
+  }
+}

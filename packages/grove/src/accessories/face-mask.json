@@ -1,0 +1,100 @@
+{
+  "name": "Face Mask",
+  "id": "face-mask",
+  "mount": "head.mouth",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "strap-l-bg",
+        "curveZ": -1.15,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.35 0.01 Q -0.64 -0.015 -0.94 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-r-bg",
+        "curveZ": -1.15,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.35 0.01 Q 0.64 -0.015 0.94 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-l",
+        "curveZ": -1.15,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.35 0.01 Q -0.64 -0.015 -0.94 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.042,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-r",
+        "curveZ": -1.15,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.35 0.01 Q 0.64 -0.015 0.94 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.042,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "body-bg",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.37 -0.075 C -0.20 -0.105 -0.09 -0.165 0 -0.165 C 0.09 -0.165 0.20 -0.105 0.37 -0.075 C 0.40 0.03 0.35 0.155 0.25 0.21 C 0.12 0.265 -0.12 0.265 -0.25 0.21 C -0.35 0.155 -0.40 0.03 -0.37 -0.075 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.054,
+          "stroke-linejoin": "round"
+        }
+      },
+      {
+        "id": "body",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.37 -0.075 C -0.20 -0.105 -0.09 -0.165 0 -0.165 C 0.09 -0.165 0.20 -0.105 0.37 -0.075 C 0.40 0.03 0.35 0.155 0.25 0.21 C 0.12 0.265 -0.12 0.265 -0.25 0.21 C -0.35 0.155 -0.40 0.03 -0.37 -0.075 Z"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

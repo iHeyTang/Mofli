@@ -91,49 +91,65 @@ test("each sequence links playback, thumbnails and seeking in both directions", 
   await page.goto('http://127.0.0.1:14517/');
   await page.click('#cycle');
   await expect(page.locator('#cycle')).toHaveText('单项循环');
-  await expect(page.locator('#expression-choices button[aria-pressed="true"]')).toHaveText('平静',{timeout:5000});
-  await expect(page.locator('.transport .chip')).toHaveText('平静');
+  await expect(page.locator('#expression-choices button[aria-pressed="true"]')).toHaveText('开心',{timeout:5000});
+  await expect(page.locator('.transport .chip')).toHaveText('开心');
   await page.click('#play');
   await page.getByRole('button',{name:'喜欢',exact:true}).click();
   await expect(page.locator('.transport .chip')).toHaveText('喜欢');
-  await expect(page.locator('#seek input')).toHaveValue('43.2');
+  await expect(page.locator('#seek input')).toHaveValue('4.8');
   await page.locator('#seek input').focus();
   await page.keyboard.press('Home');
-  await expect(page.locator('#expression-choices button[aria-pressed="true"]')).toHaveText('默认');
+  await expect(page.locator('#expression-choices button[aria-pressed="true"]')).toHaveText('自然');
   await page.getByRole('tab',{name:/动作/}).click();
   await page.locator('[data-state="notify"]').click();
   await expect(page.locator('.transport .chip')).toHaveText('消息提醒');
   await page.locator('#seek input').focus();await page.keyboard.press('Home');
   await expect(page.locator('[data-state="idle"]')).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('tab',{name:'基础形状'}).click();
-  await page.getByRole('button',{name:'三角形',exact:true}).click();
-  await expect(page.locator('.transport .chip')).toHaveText('三角形');
-  await page.locator('#seek input').focus();await page.keyboard.press('Home');
-  await expect(page.locator('#shape-choices button[aria-pressed="true"]')).toHaveText('皮肤默认');
+  await expect(page.getByRole('tab',{name:'基础形状'})).toHaveCount(0);
   await page.click('#cycle');
   await expect(page.locator('#cycle')).toHaveText('全序列');
   expect(errors).toEqual([]);
 });
 
-test('accessory library groups seven mounts, replaces variants and exports a seven-part pet',async({page})=>{
+test('accessory library groups monochrome mounts, replaces variants, applies presets, floats toast without layout shift, and exports a multi-part pet',async({page})=>{
  await page.goto('http://127.0.0.1:14517/');
+ const beforeWorkshop = (await page.locator('.workshop').boundingBox())!;
+ const beforeStage = (await page.locator('#stage').boundingBox())!;
+ await page.locator('[data-preset="dapper-cat"]').click();
+ await expect(page.locator('#status')).toContainText('绅士猫');
+ const afterWorkshop = (await page.locator('.workshop').boundingBox())!;
+ const afterStage = (await page.locator('#stage').boundingBox())!;
+ expect(Math.abs(afterWorkshop.height - beforeWorkshop.height)).toBeLessThan(0.5);
+ expect(Math.abs(afterStage.height - beforeStage.height)).toBeLessThan(0.5);
  await page.getByRole('button',{name:'饰品',exact:true}).click();
- await expect(page.locator('.attachment-item')).toHaveCount(20);
- for(const id of ['sprout','bunny','flower','blush','scarf','pearls','fireflies'])await page.check('#wear-'+id);
- await page.check('#wear-halo');
- await expect(page.locator('#wear-sprout')).not.toBeChecked();
- await expect(page.locator('#wear-halo')).toBeChecked();
- await expect(page.locator('.attachment-item input:checked')).toHaveCount(7);
- await expect(page.locator('.attachment-group')).toHaveCount(7);
- await expect(page.getByRole('region',{name:'双颊表面',exact:true}).locator('.attachment-item')).toHaveCount(3);
- await page.check('#wear-freckles');
- await expect(page.locator('#wear-blush')).not.toBeChecked();
+ await expect(page.locator('.attachment-item')).toHaveCount(46);
+ await expect(page.locator('.attachment-group')).toHaveCount(8);
+ await expect(page.locator('.attachment-item input:checked')).toHaveCount(4);
+ await expect(page.getByRole('region',{name:'耳饰',exact:true}).locator('.attachment-item')).toHaveCount(8);
+ await expect(page.getByRole('region',{name:'眼部',exact:true}).locator('.attachment-item')).toHaveCount(7);
+ await page.check('#wear-bunny-ears');
+ await expect(page.locator('#wear-cat-ears')).not.toBeChecked();
+ await expect(page.locator('#wear-bunny-ears')).toBeChecked();
+ await page.check('#wear-square-glasses');
+ await expect(page.locator('#wear-monocle')).not.toBeChecked();
+ await expect(page.locator('#wear-square-glasses')).toBeChecked();
+ await page.check('#wear-mustache');
+ await page.check('#wear-beret');
+ await expect(page.locator('#wear-hat')).not.toBeChecked();
+ await expect(page.locator('#wear-beret')).toBeChecked();
+ const svgDownload = page.waitForEvent('download');
+ await page.click('#quick-export-svg');
+ expect((await svgDownload).suggestedFilename()).toMatch(/\.svg$/);
  await page.click('#save-local');
  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('mofli.pet.v1')!));
- expect(saved.attachments).toHaveLength(7);
- expect(saved.attachments.map((a:{type:string})=>a.type)).toContain('freckles');
+ expect(saved.attachments).toHaveLength(5);
+ expect(saved.attachments.map((a:{type:string})=>a.type)).toContain('bunny-ears');
+ expect(saved.attachments.map((a:{type:string})=>a.type)).toContain('square-glasses');
  await page.locator('#pet-file').setInputFiles({name:'pet.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});
- await expect(page.locator('#wear-freckles')).toBeChecked();
+ await expect(page.locator('#wear-bunny-ears')).toBeChecked();
+ await expect(page.locator('#wear-square-glasses')).toBeChecked();
+ await page.click('#shuffle-parts');
+ await expect(page.locator('.attachment-item input:checked')).not.toHaveCount(0);
 });
 
 test('Grove starts Studio as a source resource project', async ({ page }) => {
@@ -154,7 +170,7 @@ test('Grove starts Studio as a source resource project', async ({ page }) => {
     await expect(page.locator('#avatar svg')).toHaveCount(1);
     await expect(page.locator(".workspace")).toHaveAccessibleName("Mallow 宠物预览");
     await page.getByRole('button', { name: '饰品', exact: true }).click();
-    await expect(page.locator('.attachment-item')).toHaveCount(20);
+    await expect(page.locator('.attachment-item')).toHaveCount(46);
     await page.getByRole('link', { name: '项目与导出' }).click();
     await expect(page.locator('#save-project')).toBeVisible();
     expect(errors).toEqual([]);
@@ -217,7 +233,8 @@ test('mount debugging follows real frames and clears when disabled', async ({pag
   await page.goto('http://127.0.0.1:14517/');
   await page.getByRole('button',{name:'挂载调试',exact:true}).click();
   const mounts = page.locator('#avatar [data-mount]');
-  await expect(mounts).toHaveCount(10);
+  await expect(mounts).toHaveCount(13);
+  await expect(page.locator('[data-mount="head.eyes/left"]')).toBeVisible();
   await expect(page.locator('[data-mount="head.sides/left"]')).toBeVisible();
   const crown = page.locator('[data-mount="head.crown"] circle');
   const area=(await page.locator('#stage').boundingBox())!;
@@ -290,4 +307,57 @@ for (const viewport of [{width:390,height:844},{width:360,height:667},{width:768
   await page.getByRole('tab',{name:'饰品',exact:true}).click();
   await page.locator('.mobile-editor').evaluate(el=>{el.scrollTop=el.scrollHeight});
   await expect(page.getByRole('tab',{name:'动作',exact:true})).toBeInViewport();
+ });
+
+ test("right inspector sculpts base contour, temperament, eye style and face pose without losing edits", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/");
+  await expect(page.locator("#shape-select")).toContainText("棉团原形");
+  const temperamentGroup = page.getByRole("group", { name: "性格节奏" });
+  await expect(temperamentGroup.getByRole("button", { name: "柔和", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const beforeBody = await page.locator('#avatar svg path[id="paper-body"], #avatar svg mask path').first().getAttribute("d");
+
+  // Switch contour to Pip Base (9) from the right inspector select
+  await page.locator("#shape-select").click();
+  await page.getByRole("option", { name: "豆豆原形", exact: true }).click();
+  await expect(page.locator("#shape-select")).toContainText("豆豆原形");
+  await expect.poll(() => page.locator("#avatar svg mask path").first().getAttribute("d")).not.toBe(beforeBody);
+
+  // Switch temperament to 灵动 and eye style to 眼眶瞳孔 — contour selection must be preserved
+  await temperamentGroup.getByRole("button", { name: "灵动", exact: true }).click();
+  await expect(temperamentGroup.getByRole("button", { name: "灵动", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("group", { name: "眼睛样式" }).getByRole("button", { name: "眼眶瞳孔", exact: true }).click();
+  await expect(page.locator("#shape-select")).toContainText("豆豆原形");
+
+  // Adjust default face roll slider
+  const rollSlider = page.locator("#face-pose-parameters").getByRole("slider", { name: "默认歪头" });
+  await rollSlider.focus();
+  await page.keyboard.press("End");
+  await expect(rollSlider).toHaveValue("15");
+
+  // Quick-select body color swatch updates body ink cleanly
+  const swatches = page.getByRole("group", { name: "身体推荐配色" });
+  await expect(swatches.getByRole("button")).toHaveCount(12);
+  await swatches.getByRole("button", { name: "身体颜色：晴空蓝" }).click();
+  await expect(page.locator("#ink")).toHaveValue("#4492d6");
+  await expect(swatches.getByRole("button", { name: "身体颜色：晴空蓝" })).toHaveAttribute("aria-pressed", "true");
+
+  // Save & verify exported PetConfig keeps all right-inspector edits
+  await page.click("#save-local");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("mofli.pet.v1")!));
+  expect(saved.rigConfig.shape).toBe(9);
+  expect(saved.rigConfig.faceRoll).toBe(15);
+  expect(saved.skin.colors.body).toBe("#4492d6");
+  expect(saved.skin.variants.temperament).toBe("spry");
+  expect(saved.skin.variants.eyes).toBe("socket");
+
+  // Reset restores starter defaults cleanly
+  await page.getByRole("button", { name: "恢复皮肤默认" }).click();
+  await expect(page.locator("#ink")).toHaveValue("#20231f");
+  await expect(swatches.getByRole("button", { name: "身体颜色：经典黑" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#shape-select")).toContainText("棉团原形");
+  await expect(temperamentGroup.getByRole("button", { name: "柔和", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(rollSlider).toHaveValue("0");
+  expect(errors).toEqual([]);
  });

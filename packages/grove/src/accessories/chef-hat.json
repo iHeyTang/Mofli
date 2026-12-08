@@ -1,0 +1,164 @@
+{
+  "name": "Chef Hat",
+  "id": "chef-hat",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.12
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "band-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.08, 0.06],
+          "rBottom": 0.28,
+          "rTop": 0.295,
+          "yBottom": 0.02,
+          "yTop": -0.22,
+          "depthRatio": 0.86,
+          "tiltX": 0.3,
+          "round": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "puff-l-halo",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.21, -0.34, 0.02],
+          "rx": 0.185,
+          "ry": 0.165,
+          "rz": 0.16
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "puff-r-halo",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.21, -0.34, 0.02],
+          "rx": 0.185,
+          "ry": 0.165,
+          "rz": 0.16
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "puff-c-halo",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.42, 0.01],
+          "rx": 0.215,
+          "ry": 0.185,
+          "rz": 0.185
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "band",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.08, 0.06],
+          "rBottom": 0.28,
+          "rTop": 0.295,
+          "yBottom": 0.02,
+          "yTop": -0.22,
+          "depthRatio": 0.86,
+          "tiltX": 0.3,
+          "round": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "puff-l",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.21, -0.34, 0.02],
+          "rx": 0.185,
+          "ry": 0.165,
+          "rz": 0.16
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "puff-r",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.21, -0.34, 0.02],
+          "rx": 0.185,
+          "ry": 0.165,
+          "rz": 0.16
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "puff-c",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.42, 0.01],
+          "rx": 0.215,
+          "ry": 0.185,
+          "rz": 0.185
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "band-trim",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.08, 0.06],
+          "rBottom": 0.292,
+          "rTop": 0.295,
+          "yBottom": -0.145,
+          "yTop": -0.195,
+          "depthRatio": 0.86,
+          "tiltX": 0.3,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

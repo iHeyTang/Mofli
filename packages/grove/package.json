@@ -21,21 +21,9 @@
       "types": "./dist/rigs/bloub/index.d.ts",
       "import": "./dist/rigs/bloub/index.js"
     },
-    "./rigs/mew": {
-      "types": "./dist/rigs/mew/index.d.ts",
-      "import": "./dist/rigs/mew/index.js"
-    },
     "./skins/bloub": {
       "types": "./dist/skins/bloub/index.d.ts",
       "import": "./dist/skins/bloub/index.js"
-    },
-    "./skins/cat-ink": {
-      "types": "./dist/skins/cat-ink/index.d.ts",
-      "import": "./dist/skins/cat-ink/index.js"
-    },
-    "./skins/cat-patches": {
-      "types": "./dist/skins/cat-patches/index.d.ts",
-      "import": "./dist/skins/cat-patches/index.js"
     },
     "./skins/mofli-bean": {
       "types": "./dist/skins/mofli-bean/index.d.ts",
@@ -49,15 +37,7 @@
       "types": "./dist/skins/mofli-stone/index.d.ts",
       "import": "./dist/skins/mofli-stone/index.js"
     },
-    "./rigs/cat-head": {
-      "types": "./dist/rigs/mew/index.d.ts",
-      "import": "./dist/rigs/mew/index.js"
-    },
-    "./accessories/*.json": "./dist/accessories/*.json",
-    "./rigs/spatial": {
-      "types": "./dist/rigs/spatial/index.d.ts",
-      "import": "./dist/rigs/spatial/index.js"
-    }
+    "./accessories/*.json": "./dist/accessories/*.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

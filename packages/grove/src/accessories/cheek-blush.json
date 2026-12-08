@@ -1,0 +1,115 @@
+{
+  "name": "Cheek Blush",
+  "id": "cheek-blush",
+  "mount": "head.cheeks",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "l-1-bg",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.095 0.045 L -0.055 -0.045" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "l-2-bg",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.02 0.055 L 0.02 -0.035" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "l-3-bg",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M 0.055 0.045 L 0.095 -0.045" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-1-bg",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.095 0.045 L -0.055 -0.045" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-2-bg",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.02 0.055 L 0.02 -0.035" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-3-bg",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M 0.055 0.045 L 0.095 -0.045" },
+        "attrs": { "fill": "none", "stroke": "ink", "stroke-width": 0.058, "stroke-linecap": "round" }
+      },
+      {
+        "id": "l-1",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.095 0.045 L -0.055 -0.045" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      },
+      {
+        "id": "l-2",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.02 0.055 L 0.02 -0.035" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      },
+      {
+        "id": "l-3",
+        "member": "left",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M 0.055 0.045 L 0.095 -0.045" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-1",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.095 0.045 L -0.055 -0.045" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-2",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M -0.02 0.055 L 0.02 -0.035" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      },
+      {
+        "id": "r-3",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "geometry": { "kind": "path", "d": "M 0.055 0.045 L 0.095 -0.045" },
+        "attrs": { "fill": "none", "stroke": "paper", "stroke-width": 0.028, "stroke-linecap": "round" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "name": "Eye Patch",
+  "id": "eye-patch",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "strap-forehead-bg",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [-0.41, -0.35, -0.34]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.25, -0.11, 0.04]
+          },
+          "arch": -0.04,
+          "depth": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.052,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-temple-bg",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.25, -0.1, 0.04],
+            [0.32, -0.11, -0.05],
+            [0.37, -0.11, -0.22],
+            [0.39, -0.1, -0.38]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.052,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-forehead",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [-0.41, -0.35, -0.34]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.25, -0.11, 0.04]
+          },
+          "arch": -0.04,
+          "depth": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "strap-temple",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.25, -0.1, 0.04],
+            [0.32, -0.11, -0.05],
+            [0.37, -0.11, -0.22],
+            [0.39, -0.1, -0.38]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "patch-bg",
+        "member": "right",
+        "z": 0.042,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.275 -0.115 Q 0 -0.135 0.27 -0.1 C 0.285 0.055 0.17 0.19 -0.005 0.195 C -0.18 0.19 -0.29 0.055 -0.275 -0.115 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.056
+        }
+      },
+      {
+        "id": "patch",
+        "member": "right",
+        "z": 0.042,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.275 -0.115 Q 0 -0.135 0.27 -0.1 C 0.285 0.055 0.17 0.19 -0.005 0.195 C -0.18 0.19 -0.29 0.055 -0.275 -0.115 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.026
+        }
+      },
+      {
+        "id": "sheen",
+        "member": "right",
+        "z": 0.048,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.145 -0.038 L -0.05 -0.08"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        }
+      }
+    ]
+  }
+}

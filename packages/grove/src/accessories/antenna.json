@@ -1,0 +1,90 @@
+{
+  "name": "Antenna",
+  "id": "antenna",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "stalk",
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 0.9,
+          "sections": [
+            [0, 0.06, 0.01, 0.072, 0.056],
+            [-0.07, -0.10, 0.02, 0.032, 0.03],
+            [-0.02, -0.27, 0.03, 0.024, 0.024],
+            [0.10, -0.39, 0.04, 0.021, 0.021]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.03,
+          "frequency": 1.55,
+          "squash": 0,
+          "bend": 0.085,
+          "twitch": 0,
+          "pivot": [0, 0.04]
+        }
+      },
+      {
+        "id": "bulb",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.135, -0.415, 0.045],
+          "rx": 0.074,
+          "ry": 0.074,
+          "rz": 0.074
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.03,
+          "frequency": 1.55,
+          "squash": 0,
+          "bend": 0.085,
+          "twitch": 0,
+          "pivot": [0, 0.04]
+        }
+      },
+      {
+        "id": "bulb-shine",
+        "z": 0.095,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.102 -0.432 Q 0.118 -0.462 0.152 -0.456"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.03,
+          "frequency": 1.55,
+          "squash": 0,
+          "bend": 0.085,
+          "twitch": 0,
+          "pivot": [0, 0.04]
+        }
+      }
+    ]
+  }
+}

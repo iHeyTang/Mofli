@@ -1,4 +1,3 @@
-import { mountSpatialPet } from "./spatial-pet.js";
 import { PetRegistry, type PetConfig } from "./pet-config.js";
 import { composeAttachments } from "./attachments.js";
 import { createSvgRenderer } from "./svg.js";
@@ -34,9 +33,6 @@ export function createPet(
       rigConfig: options.rigConfig,
       pose: options.pose,
     });
-  if (engine.dimension === "3d") {
-    return mountSpatialPet(engine, {...options,instances:resolved?.instances,attachments:resolved?.config.attachments});
-  }
   const renderer = createSvgRenderer(options.container, {
     debug: options.debug,
   });

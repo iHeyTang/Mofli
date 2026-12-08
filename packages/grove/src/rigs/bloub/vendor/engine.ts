@@ -625,7 +625,17 @@ export class BotEngine {
       notif,
       notch
     }
-    Object.defineProperty(result,'mounts',{value:headMounts({center:{x:sil.cx*R,y:sil.cy*R},radius:R*Math.min(Math.abs(sil.sx),Math.abs(sil.sy)),top:radiusAtAngle(pose.sil.radii,-Math.PI/2)*R*Math.abs(sil.sy),bottom:Math.max(...this.pts.map(p=>p.y)),visibility:pose.headProjection??0,gaze})});
+    const mountEyes = eyePoses(gaze, R, pose.split);
+    const mountRadius = R * Math.min(Math.abs(sil.sx), Math.abs(sil.sy));
+    const fitScale = R / Math.max(1e-6, mountRadius);
+    const sideAnchor = (angle: number): readonly [number, number] => {
+      const rad = radiusAtAngle(pose.sil.radii, angle - pose.sil.rot);
+      return [
+        (rad * Math.cos(angle) * R * Math.abs(sil.sx)) / Math.max(1e-6, mountRadius),
+        (rad * Math.sin(angle) * R * Math.abs(sil.sy)) / Math.max(1e-6, mountRadius),
+      ];
+    };
+    Object.defineProperty(result,'mounts',{value:headMounts({center:{x:sil.cx*R,y:sil.cy*R},radius:mountRadius,top:radiusAtAngle(pose.sil.radii,-Math.PI/2)*R*Math.abs(sil.sy),bottom:Math.max(...this.pts.map(p=>p.y)),visibility:pose.headProjection??0,gaze,eyeSplit:pose.split,eyeOffset:{x:(decalage.x-pose.sil.cx)*R,y:(decalage.y-pose.sil.cy)*R},eyeFit:[bodyRadius(mountEyes[0].x,mountEyes[0].y)*fitScale,bodyRadius(mountEyes[1].x,mountEyes[1].y)*fitScale],sideAnchors:[sideAnchor(-2.3736478),sideAnchor(-0.7679449)]})});
     return result;
   }
 }

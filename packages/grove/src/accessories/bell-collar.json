@@ -1,0 +1,175 @@
+{
+  "name": "Bell Collar",
+  "id": "bell-collar",
+  "mount": "head.lower.front",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "strap-halo",
+        "geometry": {
+          "kind": "tube",
+          "points": [
+            [-0.36, -0.025, -0.09, 0.022],
+            [-0.18, 0.012, 0.005, 0.024],
+            [0, 0.025, 0.036, 0.024],
+            [0.18, 0.012, 0.005, 0.024],
+            [0.36, -0.025, -0.09, 0.022]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.034
+        }
+      },
+      {
+        "id": "strap",
+        "geometry": {
+          "kind": "tube",
+          "points": [
+            [-0.36, -0.025, -0.09, 0.022],
+            [-0.18, 0.012, 0.005, 0.024],
+            [0, 0.025, 0.036, 0.024],
+            [0.18, 0.012, 0.005, 0.024],
+            [0.36, -0.025, -0.09, 0.022]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "ring",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.038, 0.064],
+          "rx": 0.032,
+          "ry": 0.026,
+          "rz": 0.026
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      },
+      {
+        "id": "bell",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.136, 0.068],
+          "rx": 0.104,
+          "ry": 0.1,
+          "rz": 0.1
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.055,
+          "frequency": 1.75,
+          "lag": 0.08,
+          "pivot": [0, 0.03]
+        }
+      },
+      {
+        "id": "bell-ridge-top",
+        "z": 0.165,
+        "curveZ": -5.8,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.096 0.121 Q 0 0.141 0.096 0.121"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.014,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.055,
+          "frequency": 1.75,
+          "lag": 0.08,
+          "pivot": [0, 0.03]
+        }
+      },
+      {
+        "id": "bell-ridge-bot",
+        "z": 0.165,
+        "curveZ": -5.8,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.096 0.141 Q 0 0.161 0.096 0.141"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.014,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.055,
+          "frequency": 1.75,
+          "lag": 0.08,
+          "pivot": [0, 0.03]
+        }
+      },
+      {
+        "id": "bell-slit",
+        "z": 0.15,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.178 L 0 0.232"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.022,
+          "stroke-linecap": "butt"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.055,
+          "frequency": 1.75,
+          "lag": 0.08,
+          "pivot": [0, 0.03]
+        }
+      },
+      {
+        "id": "bell-hole",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.18, 0.162],
+          "rx": 0.024,
+          "ry": 0.024,
+          "rz": 0.016
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.055,
+          "frequency": 1.75,
+          "lag": 0.08,
+          "pivot": [0, 0.03]
+        }
+      }
+    ]
+  }
+}

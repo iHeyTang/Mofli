@@ -1,0 +1,75 @@
+{
+  "name": "Bunny Ears",
+  "id": "bunny-ears",
+  "mount": "head.sides",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "left-body",
+        "member": "left",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.78,
+          "tipCap": 0.7,
+          "sections": [
+            [0.2, 0.12, -0.02, 0.115, 0.08],
+            [0.16, -0.18, -0.02, 0.155, 0.095],
+            [0.09, -0.49, -0.01, 0.185, 0.102],
+            [0.05, -0.72, 0.01, 0.145, 0.085]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [0.2, 0.1]
+        }
+      },
+      {
+        "id": "right-body",
+        "member": "right",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.78,
+          "tipCap": 0.7,
+          "sections": [
+            [-0.2, 0.12, -0.02, 0.115, 0.08],
+            [-0.15, -0.17, -0.01, 0.152, 0.095],
+            [-0.02, -0.45, 0.02, 0.182, 0.1],
+            [0.11, -0.63, 0.05, 0.142, 0.085]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [-0.2, 0.1]
+        }
+      }
+    ]
+  }
+}

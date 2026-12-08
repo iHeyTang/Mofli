@@ -1,13 +1,14 @@
 import type {Frame,Point,Shape} from './index.js';
 import {compose2D,type Affine2D,type SurfacePose} from './bindings.js';
 export interface VolumeMount {originDepth?:number;origin:Point;scale:number;right:readonly number[];down:readonly number[];forward:readonly number[]}
-export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; time:number}
+export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; time:number; palette?:{ink:string;paper:string}; slots?:readonly string[]}
 export interface MountFrame {members?:MountFrames;surface?:readonly [number,number];volume?:VolumeMount;kind:'frame';version:1;matrix:Affine2D;visibility:number}
 export type MountFrames=Record<string,MountFrame>;
-export interface Attachment {previewNodes?:readonly string[];dimension?:"2d"|"3d";colors?:Record<string,string>;labels?:Record<string,string>;sampleScene?(context:{time:number},parameters:Readonly<Record<string,number>>,colors:Readonly<Record<string,string>>):import("./scene3d.js").Node3D[];parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
-export interface AttachmentInstance {colors?:Record<string,string>;id:string;attachment:Attachment;parameters?:Record<string,number>}
+export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
+export interface AttachmentInstance {id:string;attachment:Attachment;parameters?:Record<string,number>}
+const defaultPalette={ink:'#181a17',paper:'#f9f9f6'};
 /** Shared projection for attachments and mount diagnostics. */
-export function createMountContext(m:MountFrame,time=0):AttachmentContext {
+export function createMountContext(m:MountFrame,time=0,palette?:{ink:string;paper:string},slots?:readonly string[]):AttachmentContext {
   const target=(member?:string)=>{
    const target=member?m.members?.[member]:m;
    if(!target)throw new Error(`Unknown mount member: ${member}`);
@@ -18,7 +19,7 @@ export function createMountContext(m:MountFrame,time=0):AttachmentContext {
    const [x,y,z]=point;
    return {x:v.origin.x+v.scale*(x*v.right[0]!+y*v.down[0]!+z*v.forward[0]!),y:v.origin.y+v.scale*(x*v.right[1]!+y*v.down[1]!+z*v.forward[1]!),depth:(v.originDepth??0)+x*v.right[2]!+y*v.down[2]!+z*v.forward[2]!};
   };
-  return {time,project,surface:([u,v],member)=>{
+  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),project,surface:([u,v],member)=>{
    const region=target(member).surface;if(!region)throw new Error('Missing surface region');
    const [x,y]=region;
    const z=Math.sqrt(Math.max(0,1-(x+u)**2-(y+v)**2))-Math.sqrt(Math.max(0,1-x*x-y*y));
@@ -29,16 +30,17 @@ export function createMountContext(m:MountFrame,time=0):AttachmentContext {
 /** A small first protocol: rigid mounts and flat shapes; no arbitrary SVG/resources. */
 export function composeAttachments(frame:Frame,instances:readonly AttachmentInstance[],time=0):Frame {
  if(!instances.length)return frame;
+ const palette=frame.palette??defaultPalette;
+ const resolveColor=(v:string|number|undefined)=>v==='ink'?palette.ink:v==='paper'?palette.paper:v;
  const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,Shape[]>();
  for(const {id,attachment:a,parameters={}} of instances){
   if(!/^[\w-]+$/.test(id)||ids.has(id))throw new Error('Invalid or duplicate attachment instance');ids.add(id);
-  if(a.dimension==="3d")throw new Error(`Incompatible attachment: ${a.id}`);
   const m=frame.mounts?.[a.mount],slot=frame.slots?.[a.slot];
   if(!m||m.kind!=='frame'||m.version!==1||slot===undefined)throw new Error(`Incompatible attachment: ${a.id}`);
   if(occupied.has(a.mount))throw new Error(`Mount occupied: ${a.mount}`);occupied.add(a.mount);
   if(!m.matrix.every(Number.isFinite)||!Number.isFinite(m.visibility)||m.visibility<0||m.visibility>1||!Number.isInteger(slot)||slot<0||slot>frame.shapes.length)throw new Error('Invalid mount frame');
   if(a.volume&&!m.volume)throw new Error(`Attachment requires volume mount: ${a.id}`);
-  const context=createMountContext(m,time);
+  const context=createMountContext(m,time,palette,Object.keys(frame.slots??{}));
   if(!parameters||typeof parameters!=='object'||Array.isArray(parameters)||Object.keys(parameters).some(k=>!Object.hasOwn(a.parameters??{},k)))throw new Error('Unknown attachment parameter');
   const resolved:Record<string,number>={};
   for(const [key,rule] of Object.entries(a.parameters??{})){
@@ -48,7 +50,10 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
   }
   const shapes=a.sample(context,resolved).map(s=>{
    if(s.mask||s.paint)throw new Error('Attachment resources are not supported in v1');
-   return {...s,id:`attachment-${id}-${s.id}`,transform:compose2D(a.volume?[1,0,0,1,0,0]:m.matrix,s.transform??[1,0,0,1,0,0]),attrs:{...s.attrs,opacity:Number(s.attrs.opacity??1)*m.visibility}};
+   const attrs:Record<string,string|number>={...s.attrs,opacity:Number(s.attrs.opacity??1)*m.visibility};
+   if(attrs.fill!==undefined)attrs.fill=resolveColor(attrs.fill)!;
+   if(attrs.stroke!==undefined)attrs.stroke=resolveColor(attrs.stroke)!;
+   return {...s,id:`attachment-${id}-${s.id}`,transform:compose2D(a.volume?[1,0,0,1,0,0]:m.matrix,s.transform??[1,0,0,1,0,0]),attrs};
   });
   for(const shape of shapes){
    const destination=shape.slot?frame.slots?.[shape.slot]:slot;
@@ -58,9 +63,7 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
  }
  const shapes:Shape[]=[];
  for(let i=0;i<=frame.shapes.length;i++){shapes.push(...insertions.get(i)??[]);if(i<frame.shapes.length)shapes.push(frame.shapes[i]!)}
- const box=frame.viewBox??frame.bounds,margin=65;
- const expanded={x:box.x-margin,y:box.y-margin,width:box.width+2*margin,height:box.height+2*margin};
- return {...frame,shapes,viewBox:expanded,bounds:expanded};
+ return {...frame,shapes};
 }
 /** Utility for rigs: sample a deforming closed contour in a head-local direction. */
 export function contourMounts(points:readonly Point[],visibility:number,pose:SurfacePose|number=0):MountFrames {

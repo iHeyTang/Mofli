@@ -1,0 +1,124 @@
+{
+  "name": "Pearl Necklace",
+  "id": "pearl-necklace",
+  "mount": "head.lower.front",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "p1",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.33, -0.02, -0.08],
+          "rx": 0.056,
+          "ry": 0.056,
+          "rz": 0.056
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p2",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.225, 0.025, -0.01],
+          "rx": 0.06,
+          "ry": 0.06,
+          "rz": 0.06
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p3",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.115, 0.055, 0.035],
+          "rx": 0.064,
+          "ry": 0.064,
+          "rz": 0.064
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p4",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.068, 0.055],
+          "rx": 0.07,
+          "ry": 0.07,
+          "rz": 0.07
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p5",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.115, 0.055, 0.035],
+          "rx": 0.064,
+          "ry": 0.064,
+          "rz": 0.064
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p6",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.225, 0.025, -0.01],
+          "rx": 0.06,
+          "ry": 0.06,
+          "rz": 0.06
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "p7",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.33, -0.02, -0.08],
+          "rx": 0.056,
+          "ry": 0.056,
+          "rz": 0.056
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.03
+        }
+      }
+    ]
+  }
+}

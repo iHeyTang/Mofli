@@ -1,5 +1,5 @@
 {
-  "name": "Twin Sprout",
+  "name": "Sprout",
   "id": "sprout",
   "mount": "head.crown",
   "slot": "head.overlay",
@@ -15,43 +15,175 @@
     "version": 1,
     "nodes": [
       {
-        "id": "part-0",
+        "id": "stem-halo",
         "geometry": {
-          "kind": "path",
-          "d": "M -0.035 -0.12 C 0.01 -0.09 0.045 -0.12 0.04 -0.19 C 0.025 -0.36 0.025 -0.52 0.015 -0.58 C -0.025 -0.61 -0.055 -0.55 -0.035 -0.48 C -0.02 -0.35 -0.02 -0.24 -0.035 -0.12 Z"
+          "kind": "tube",
+          "points": [
+            [0, 0.01, 0.05, 0.022],
+            [-0.01, -0.13, 0.05, 0.021],
+            [0, -0.25, 0.05, 0.021]
+          ]
         },
         "attrs": {
-          "fill": "#35b989"
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
         }
       },
       {
-        "id": "part-1",
+        "id": "leaf-left-halo",
         "geometry": {
-          "kind": "path",
-          "d": "M 0 -0.42 C -0.1 -0.71 -0.42 -0.76 -0.43 -0.63 C -0.44 -0.42 -0.2 -0.32 0 -0.42 Z"
+          "kind": "ellipsoid",
+          "center": [-0.155, -0.305, 0.01],
+          "rx": 0.165,
+          "ry": 0.09,
+          "rz": 0.042,
+          "tiltY": -0.45,
+          "tiltZ": 0.44
         },
         "attrs": {
-          "fill": "#63dc9e"
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.044
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
         }
       },
       {
-        "id": "part-2",
+        "id": "leaf-right-halo",
         "geometry": {
-          "kind": "path",
-          "d": "M 0.015 -0.43 C 0.08 -0.73 0.37 -0.86 0.43 -0.72 C 0.48 -0.51 0.25 -0.37 0.015 -0.43 Z"
+          "kind": "ellipsoid",
+          "center": [0.165, -0.335, 0.01],
+          "rx": 0.175,
+          "ry": 0.095,
+          "rz": 0.042,
+          "tiltY": 0.45,
+          "tiltZ": -0.44
         },
         "attrs": {
-          "fill": "#a0f0b6"
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.044
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
         }
       },
       {
-        "id": "part-3",
+        "id": "stem",
         "geometry": {
-          "kind": "path",
-          "d": "M 0.09 -0.48 C 0.19 -0.55 0.3 -0.62 0.34 -0.69 C 0.31 -0.59 0.2 -0.47 0.09 -0.48 Z"
+          "kind": "tube",
+          "points": [
+            [0, 0.01, 0.05, 0.022],
+            [-0.01, -0.13, 0.05, 0.021],
+            [0, -0.25, 0.05, 0.021]
+          ]
         },
         "attrs": {
-          "fill": "#d1ffd7"
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
+        }
+      },
+      {
+        "id": "leaf-left",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.155, -0.305, 0.01],
+          "rx": 0.165,
+          "ry": 0.09,
+          "rz": 0.042,
+          "tiltY": -0.45,
+          "tiltZ": 0.44
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
+        }
+      },
+      {
+        "id": "leaf-right",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.165, -0.335, 0.01],
+          "rx": 0.175,
+          "ry": 0.095,
+          "rz": 0.042,
+          "tiltY": 0.45,
+          "tiltZ": -0.44
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
+        }
+      },
+      {
+        "id": "vein-left",
+        "z": 0.052,
+        "rotateY": -0.45,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.09 -0.275 Q -0.155 -0.31 -0.22 -0.325"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
+        }
+      },
+      {
+        "id": "vein-right",
+        "z": 0.052,
+        "rotateY": 0.45,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.095 -0.305 Q 0.165 -0.34 0.23 -0.355"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.045,
+          "frequency": 1.75,
+          "lag": 0.07
         }
       }
     ]

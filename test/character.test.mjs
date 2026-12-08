@@ -1,56 +1,68 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PetEngine, validateSkin } from "@mofli/core";
-import { mewRig, defineMewSkin } from "@mofli/grove/rigs/mew";
-import { sesame } from "@mofli/grove/skins/cat-ink";
-import { patches } from "@mofli/grove/skins/cat-patches";
+import { bloubRig, defineBloubSkin } from "@mofli/grove/rigs/bloub";
+import { doughSkin } from "@mofli/grove/skins/mofli-dough";
+import { bloubSkin } from "@mofli/grove/skins/bloub";
 
-const biscuit = defineMewSkin({ id: "test-short", name: "Test configuration", rigConfig: { earLength: 35, cheek: 0.3 } });
+const custom = defineBloubSkin({
+  id: "test-wide",
+  name: "Test configuration",
+  rigConfig: { bodyWidth: 1.2, bodyHeight: 0.9, eyeSpacing: 22 },
+});
 
 test("skins own default geometry; swapping skins preserves runtime pose", () => {
-  const e = new PetEngine(mewRig, sesame, {
-    rigConfig: { earLength: 48 },
+  const e = new PetEngine(bloubRig, doughSkin, {
+    rigConfig: { bodyWidth: 1.15 },
     pose: { state: 3, expression: 4 },
   });
-  assert.equal(e.getRigConfig().earLength, 48);
+  assert.equal(e.getRigConfig().bodyWidth, 1.15);
   const pose = e.getPose();
-  e.setSkin(biscuit, 1);
-  assert.equal(e.getRigConfig().earLength, 35);
+  e.setSkin(custom, 1);
+  assert.equal(e.getRigConfig().bodyWidth, 1.2);
+  assert.equal(e.getRigConfig().eyeSpacing, 22);
   assert.deepEqual(e.getPose(), pose);
-  e.setRigConfig({ ...e.getRigConfig(), earLength: 40 }, 2);
-  assert.equal(e.getSkin().rigConfig.earLength, 35);
+  e.setRigConfig({ ...e.getRigConfig(), bodyWidth: 1.05 }, 2);
+  assert.equal(e.getSkin().rigConfig.bodyWidth, 1.2);
   const exported = e.exportSkin();
-  assert.equal(exported.rigConfig.earLength, 40);
+  assert.equal(exported.rigConfig.bodyWidth, 1.05);
   assert.equal("pose" in exported, false);
   assert.equal("state" in exported.rigConfig, false);
   const restored = new PetEngine(
-    mewRig,
+    bloubRig,
     JSON.parse(JSON.stringify(exported)),
   );
-  assert.equal(restored.getRigConfig().earLength, 40);
-  assert.equal(restored.getPose().state, 0);
-  exported.rigConfig.earLength = 32;
-  assert.equal(e.getRigConfig().earLength, 40);
-  e.setSkin(defineMewSkin({ id: "plain", name: "Plain" }), 3);
-  assert.equal(e.getRigConfig().earLength, 45);
+  assert.equal(restored.getRigConfig().bodyWidth, 1.05);
+  assert.equal(restored.getPose().state, -1);
+  exported.rigConfig.bodyWidth = 0.85;
+  assert.equal(e.getRigConfig().bodyWidth, 1.05);
+  e.setSkin(defineBloubSkin({ id: "plain", name: "Plain" }), 3);
+  assert.equal(e.getRigConfig().bodyWidth, 1);
   assert.deepEqual(e.getPose(), pose);
 });
 
-test("skin defaults obey rig constraints and cannot smuggle runtime state", () => {
-  const e = new PetEngine(mewRig, sesame);
+test("skin defaults obey rig constraints and eye/body controls work even on Bloub default skin", () => {
+  const e = new PetEngine(bloubRig, doughSkin);
   const before = e.getCharacter();
   for (const rigConfig of [
-    { earLength: 99 },
+    { bodyWidth: 3 },
+    { bodyHeight: 0.1 },
     { state: 1 },
     { expression: 2 },
     { unknown: 1 },
   ]) {
-    assert.throws(() => validateSkin({ ...sesame, rigConfig }, mewRig));
-    assert.throws(() => e.setSkin({ ...sesame, rigConfig }, 1));
+    assert.throws(() => validateSkin({ ...doughSkin, rigConfig }, bloubRig));
+    assert.throws(() => e.setSkin({ ...doughSkin, rigConfig }, 1));
     assert.deepEqual(e.getCharacter(), before);
   }
-  assert.throws(() => e.setSkin({ ...sesame, rigConfig: { shape: 0.5 } }, 1));
+  assert.throws(() => e.setSkin({ ...doughSkin, rigConfig: { shape: 0.5 } }, 1));
   assert.deepEqual(e.getCharacter(), before);
-  assert.throws(() => validateSkin({ ...sesame, parameters: {} }, mewRig));
-  assert.equal("presets" in mewRig, false);
+  assert.throws(() => validateSkin({ ...doughSkin, parameters: {} }, bloubRig));
+  assert.equal("presets" in bloubRig, false);
+  // Adjusting eyeWidth or bodyWidth on Bloub immediately updates geometry
+  const baseFrame = new PetEngine(bloubRig, bloubSkin, { pose: { state: 0 } }).sample(1, true);
+  const wideEyes = new PetEngine(bloubRig, bloubSkin, { rigConfig: { eyeWidth: 0.35 }, pose: { state: 0 } }).sample(1, true);
+  const wideBody = new PetEngine(bloubRig, bloubSkin, { rigConfig: { bodyWidth: 1.25 }, pose: { state: 0 } }).sample(1, true);
+  assert.notDeepEqual(baseFrame.resources[0].shapes, wideEyes.resources[0].shapes);
+  assert.notEqual(baseFrame.shapes[0].attrs.d, wideBody.shapes[0].attrs.d);
 });

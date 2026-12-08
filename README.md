@@ -48,7 +48,7 @@ npm run check        # Validate resources and pet configuration
 npm run export:pet   # Export a pet runtime bundle for your application
 ```
 
-To develop only a skin or accessory, use `--type skin --rig bloub`, `--type skin --rig mew`, or `--type attachment` in the creation command. See the [creator workflow](docs/creator-workflow.md) for details.
+To develop only a skin or accessory, use `--type skin --rig bloub` or `--type attachment` in the creation command. See the [creator workflow](docs/creator-workflow.md) for details.
 
 ## Use a pet in your application
 
@@ -99,7 +99,7 @@ Mofli is a constrained SVG / 2.5D engine. It does not solve arbitrary 3D interse
 
 Mofli was originally inspired by [Bloub](https://github.com/jeremy-prt/bloub). Thank you to **Jérémy Perret** for sharing the SVG character morphing, eye animation, and head orientation implementation that provided a foundation for Mofli's exploration.
 
-Mofli's Bloub rig, parts of the Mew rig, and the contour and facial calculations extracted into Core use and adapt Bloub source code. These portions retain **Copyright (c) 2026 Jérémy Perret** and are distributed under the **MIT License**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the source, revision, and full license text.
+Mofli's Bloub rig and the contour and facial calculations extracted into Core use and adapt Bloub source code. These portions retain **Copyright (c) 2026 Jérémy Perret** and are distributed under the **MIT License**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the source, revision, and full license text.
 
 Bloub recreates the x.ai / Grok bot avatar. Its MIT license covers the code, not rights to the original character design or trademarks, which belong to their respective owners. Mofli is not affiliated with or endorsed by x.ai.
 

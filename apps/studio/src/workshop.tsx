@@ -1,6 +1,6 @@
 import { AccessoryCard } from "./accessory-card.js";
 import { CreatePet } from "./create-pet.js";
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import { Chip, Tabs, Select, Label, ListBox } from "@heroui/react";
 import {
   RotateCcw,
@@ -15,14 +15,18 @@ import {
   Minus,
   Smile,
   X,
+  Shuffle,
+  Download,
 } from "lucide-react";
 import {
   catalog,
   parts,
   expressionOptions,
-  catExpressions,
-  shapeOptions,
+  monochromePresets,
+  presetNames,
+  accessoryLabel,
 } from "./catalog.js";
+import { exportFrameSvg } from "./files.js";
 import {
   useModel,
   Action,
@@ -33,10 +37,12 @@ import {
 } from "./components.js";
 const mountNames: Record<string, string> = {
   "head.crown": "头顶中央",
-  "head.sides": "成对侧部",
-  "head.forehead": "额头",
-  "head.cheeks": "双颊表面",
+  "head.sides": "耳饰",
+  "head.eyes": "眼部",
+  "head.mouth": "面部",
   "head.lower.front": "下缘中央",
+  "head.forehead": "额头",
+  "head.cheeks": "双颊",
   "head.lower.sides": "下缘两侧",
   "character.orbit": "角色环绕",
 };
@@ -44,13 +50,34 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
   const m = useModel();
   const [selectedTab, setTab] = useState<"skins" | "parts">("skins");
   const tab = mode ?? selectedTab;
-  const dimension = m.is3D ? "3d" : "2d";
-  const availableParts = parts.filter(
-    (p) => (p.attachment.dimension ?? "2d") === dimension,
-  );
-  const available = catalog.filter(
-    (entry) => (entry.rig.dimension ?? "2d") === dimension,
-  );
+  const availablePresets = monochromePresets
+    .map((preset) => {
+      const entry = catalog.find((c) =>
+        c.skins.some((s) => s.id === preset.skinId),
+      );
+      const skin = entry?.skins.find((s) => s.id === preset.skinId);
+      const resolved = preset.attachments.map((ref) => ({
+        id: ref.id,
+        parameters: ref.parameters,
+        attachment: parts.find((p) => p.attachment.id === ref.type)?.attachment,
+      }));
+      if (!entry || !skin || resolved.some((r) => !r.attachment)) return null;
+      return {
+        preset,
+        rig: entry.rig,
+        skin,
+        attachments: resolved as {
+          id: string;
+          parameters?: Record<string, number>;
+          attachment: NonNullable<(typeof resolved)[number]["attachment"]>;
+        }[],
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const currentSignature = [
+    m.skin.id,
+    ...m.attachments.map((a) => a.type).sort(),
+  ].join("|");
 
   return (
     <>
@@ -63,20 +90,6 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
               : "素材库"}
         </span>
         <Shapes size={15} />
-      </div>
-      <div className="dimension-switch" role="group" aria-label="宠物维度">
-        {(["2d", "3d"] as const).map((value) => (
-          <button
-            key={value}
-            aria-pressed={dimension === value}
-            disabled={
-              !catalog.some((entry) => (entry.rig.dimension ?? "2d") === value)
-            }
-            onClick={() => m.selectDimension(value)}
-          >
-            {value.toUpperCase()}
-          </button>
-        ))}
       </div>
       {!mode && (
         <div className="segmented">
@@ -99,36 +112,38 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
       {tab === "skins" ? (
         <>
           <CreatePet />
-          <Select
-            className="rig-select-field"
-            value={m.skin.rig}
-            onChange={(key) => {
-              const entry = available.find((c) => c.rig.id === key);
-              if (entry) m.choose(entry.skins[0]);
-            }}
-          >
-            <Label>骨架</Label>
-            <Select.Trigger id="rig-select">
-              <Select.Value />
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover className="studio-select-popover">
-              <ListBox aria-label="骨架">
-                {available.map((entry) => (
-                  <ListBox.Item
-                    id={entry.rig.id}
-                    key={entry.rig.id}
-                    textValue={entry.name}
-                  >
-                    {entry.name}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
+          {catalog.length > 1 && (
+            <Select
+              className="rig-select-field"
+              value={m.skin.rig}
+              onChange={(key) => {
+                const entry = catalog.find((c) => c.rig.id === key);
+                if (entry) m.choose(entry.skins[0]);
+              }}
+            >
+              <Label>骨架</Label>
+              <Select.Trigger id="rig-select">
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover className="studio-select-popover">
+                <ListBox aria-label="骨架">
+                  {catalog.map((entry) => (
+                    <ListBox.Item
+                      id={entry.rig.id}
+                      key={entry.rig.id}
+                      textValue={entry.name}
+                    >
+                      {entry.name}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          )}
           <div className="section-caption">
-            兼容皮肤
+            基础形象
             <span>{m.entry.skins.length.toString().padStart(2, "0")}</span>
           </div>
           <select
@@ -178,27 +193,85 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
               </button>
             ))}
           </div>
+          {availablePresets.length > 0 && (
+            <section className="preset-section" aria-label="黑白形象预设">
+              <div className="section-caption preset-heading">
+                <span>黑白形象预设</span>
+                <Action
+                  id="shuffle-character"
+                  title="随机生成形象"
+                  onPress={() => m.shuffleCharacter()}
+                >
+                  <Shuffle size={12} />
+                  随机
+                </Action>
+              </div>
+              <div className="preset-list">
+                {availablePresets.map(({ preset, rig, skin, attachments }) => {
+                  const sig = [
+                    preset.skinId,
+                    ...preset.attachments.map((a) => a.type).sort(),
+                  ].join("|");
+                  const active = currentSignature === sig;
+                  const label = presetNames[preset.id] ?? preset.name;
+                  return (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      className="preset-tile"
+                      data-preset={preset.id}
+                      aria-pressed={active}
+                      onClick={() => m.applyPreset(preset)}
+                    >
+                      <Thumbnail
+                        rig={rig}
+                        skin={skin}
+                        pose={preset.pose ?? { state: 0 }}
+                        attachments={attachments}
+                      />
+                      <strong>{label}</strong>
+                      {active && <Check size={12} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </>
       ) : (
         <>
           <div className="section-caption">
             可挂载饰品
-            <span>{availableParts.length.toString().padStart(2, "0")}</span>
+            <span>{parts.length.toString().padStart(2, "0")}</span>
           </div>
-          <div
-            className={
-              m.is3D ? "attachment-list spatial-parts" : "attachment-list"
-            }
-          >
+          <div className="accessory-actions">
+            <Action
+              id="shuffle-parts"
+              title="随机搭配饰品"
+              onPress={() => m.shuffleAttachments()}
+            >
+              <Shuffle size={13} />
+              随机搭配
+            </Action>
+            {m.attachments.length > 0 && (
+              <Action
+                id="clear-parts"
+                title="清空饰品"
+                onPress={() => m.clearAttachments()}
+              >
+                <X size={13} />
+                清空
+              </Action>
+            )}
+          </div>
+          <div className="attachment-list">
             {Array.from(
               new Set([
                 ...Object.keys(mountNames),
-                ...availableParts.map((p) => p.attachment.mount),
+                ...parts.map((p) => p.attachment.mount),
               ]),
             ).map((mount) => {
-              const options = availableParts.filter(
-                (p) => p.attachment.mount === mount,
-              );
+              const options = parts.filter((p) => p.attachment.mount === mount);
               if (!options.length) return null;
               const selected = options.find((p) =>
                 m.attachments.some((a) => a.type === p.attachment.id),
@@ -227,18 +300,15 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                   </div>
                   <div className="attachment-options">
                     {options.map(({ name, attachment: a }) => {
+                      const label = accessoryLabel(a.id, name);
                       const checked = !!m.attachments.find(
                           (p) => p.type === a.id,
                         ),
                         enabled = !!m.entry.rig.mounts?.[a.mount];
                       return (
                         <AccessoryCard
-                          id={
-                            a.dimension === "3d"
-                              ? "wear-3d-" + a.id.replace("spatial-", "")
-                              : "wear-" + a.id
-                          }
-                          name={name}
+                          id={"wear-" + a.id}
+                          name={label}
                           key={a.id}
                           checked={checked}
                           enabled={enabled}
@@ -257,22 +327,6 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                               pose={{ state: 0 }}
                               attachment={a}
                               accessoryOnly
-                              spatialInstance={
-                                m.is3D
-                                  ? {
-                                      id: a.id,
-                                      attachment: a,
-                                      parameters:
-                                        worn?.type === a.id
-                                          ? worn.parameters
-                                          : undefined,
-                                      colors:
-                                        worn?.type === a.id
-                                          ? worn.colors
-                                          : undefined,
-                                    }
-                                  : undefined
-                              }
                             />
                           ) : (
                             <Sparkles size={23} />
@@ -281,33 +335,6 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                       );
                     })}
                   </div>
-                  {selected && worn && selected.attachment.colors && (
-                    <div className="color-list accessory-colors">
-                      {Object.entries(selected.attachment.colors).map(
-                        ([key, fallback]) => (
-                          <label key={key}>
-                            <span>
-                              {selected.attachment.labels?.[key] ?? key}
-                            </span>
-                            <span className="color-value">
-                              <input
-                                type="color"
-                                aria-label={`${selected.name}${selected.attachment.labels?.[key] ?? key}`}
-                                value={worn.colors?.[key] ?? fallback}
-                                onChange={(e) =>
-                                  m.partColor(
-                                    selected.attachment.id,
-                                    key,
-                                    e.target.value,
-                                  )
-                                }
-                              />
-                            </span>
-                          </label>
-                        ),
-                      )}
-                    </div>
-                  )}
                   {selected &&
                     worn &&
                     Object.entries(selected.attachment.parameters ?? {}).map(
@@ -315,21 +342,20 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                         <Range
                           key={key}
                           id={
-                            selected.attachment.id === "hat"
+                            selected.attachment.id === "hat" &&
+                            key === "hoverHeight"
                               ? "hat-height"
                               : selected.attachment.id + "-" + key
                           }
                           label={
-                            selected.attachment.labels?.[key] ??
-                            (key === "hoverHeight"
+                            key === "hoverHeight"
                               ? "悬浮高度"
                               : key === "size"
                                 ? "尺寸"
-                                : key)
+                                : key
                           }
                           min={r.min}
                           max={r.max}
-                          showPercent={m.is3D && key === "transmission"}
                           value={worn.parameters?.[key] ?? r.default}
                           onChange={(v) =>
                             m.partParam(selected.attachment.id, key, v)
@@ -354,23 +380,47 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
     </>
   );
 }
+const BODY_COLOR_SWATCHES: readonly { name: string; hex: string }[] = [
+  { name: "经典黑", hex: "#20231f" },
+  { name: "雾蓝灰", hex: "#6e7b8a" },
+  { name: "奶咖棕", hex: "#a87654" },
+  { name: "石榴红", hex: "#d85c5c" },
+  { name: "落日橘", hex: "#e0824a" },
+  { name: "蜂蜜黄", hex: "#dfa547" },
+  { name: "青草绿", hex: "#4ab370" },
+  { name: "海沫青", hex: "#3caea6" },
+  { name: "晴空蓝", hex: "#4492d6" },
+  { name: "牛仔蓝", hex: "#556ec7" },
+  { name: "香芋紫", hex: "#8c6cc9" },
+  { name: "蔷薇粉", hex: "#db6795" },
+];
 function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
   const m = useModel();
   const labels: Record<string, string> = {
-    hat: "礼帽",
-    orbit: "环绕小球",
-    ears: "小芽",
-    perspective: "透视投影",
-    light: "环境光",
-    elasticity: "Q 弹程度",
-    jelly: "果冻透光",
-    reference: "透射参照",
-    earLength: "耳长",
-    cheek: "脸部饱满度",
+    bodyWidth: "体宽",
+    bodyHeight: "体高",
     eyeWidth: "眼宽",
     eyeHeight: "眼高",
     eyeSpacing: "眼间距",
+    faceYaw: "左右偏转",
+    facePitch: "上下俯仰",
+    faceRoll: "默认歪头",
   };
+  const defaultShape =
+    m.entry.skins.find((s) => s.id === m.skin.id)?.rigConfig?.shape ??
+    m.entry.rig.parameters.shape?.default ??
+    0;
+  const inspectorShapes = [
+    ...m.shapeOptions.filter((s) => s.index >= 8),
+    ...m.shapeOptions.filter((s) => s.index < 8),
+  ];
+  const selectedShapeKey = String(
+    (m.config.shape ?? -1) < 0 ? 0 : (m.config.shape ?? 0),
+  );
+  const activeTemperament =
+    m.skin.variants?.temperament ??
+    (m.skin.design as { motion?: string } | undefined)?.motion ??
+    "classic";
   return (
     <>
       <div className="panel-heading">
@@ -378,7 +428,12 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
         <SlidersHorizontal size={15} />
       </div>
       <div className="inspector-identity">
-        <Thumbnail rig={m.entry.rig} skin={m.skin} pose={{ state: 0 }} />
+        <Thumbnail
+          rig={m.entry.rig}
+          skin={m.skin}
+          config={m.config}
+          pose={{ state: 0 }}
+        />
         <div>
           <strong>{m.skin.name}</strong>
           <small>{m.entry.name} 骨架</small>
@@ -388,28 +443,55 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
         <h3>外观色彩</h3>
         <div className="color-list">
           {Object.entries(m.skin.colors).map(([key, value]) => (
-            <label key={key}>
-              <span>
-                {(
-                  {
-                    body: "身体",
-                    paper: "画布",
-                    face: "五官",
-                    accent: "点缀",
-                    accessory: "饰品",
-                  } as Record<string, string>
-                )[key] ?? key}
-              </span>
-              <span className="color-value">
-                {value.toUpperCase()}
-                <input
-                  id={key === "body" ? "ink" : key}
-                  type="color"
-                  value={value}
-                  onChange={(e) => m.color(key, e.target.value)}
-                />
-              </span>
-            </label>
+            <Fragment key={key}>
+              <label>
+                <span>
+                  {(
+                    {
+                      body: "身体",
+                      paper: "画布",
+                      face: "五官",
+                      accent: "点缀",
+                      accessory: "饰品",
+                    } as Record<string, string>
+                  )[key] ?? key}
+                </span>
+                <span className="color-value">
+                  {value.toUpperCase()}
+                  <input
+                    id={key === "body" ? "ink" : key}
+                    type="color"
+                    value={value}
+                    onChange={(e) => m.color(key, e.target.value)}
+                  />
+                </span>
+              </label>
+              {key === "body" && (
+                <div
+                  className="body-color-swatches"
+                  role="group"
+                  aria-label="身体推荐配色"
+                >
+                  {BODY_COLOR_SWATCHES.map((swatch) => {
+                    const active =
+                      value.toLowerCase() === swatch.hex.toLowerCase();
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        className="color-swatch"
+                        data-color={swatch.hex}
+                        style={{ backgroundColor: swatch.hex }}
+                        title={`${swatch.name} ${swatch.hex.toUpperCase()}`}
+                        aria-label={`身体颜色：${swatch.name}`}
+                        aria-pressed={active}
+                        onClick={() => m.color("body", swatch.hex)}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </Fragment>
           ))}
         </div>
         <Action
@@ -423,32 +505,30 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
       </section>
       {mobile && m.entry.rig.parameters.shape && (
         <section className="inspector-section">
-          <h3>基础形状</h3>
+          <h3>基础轮廓</h3>
           <div className="motion-strip">
             {[
               {
-                index:
-                  m.entry.skins.find((s) => s.id === m.skin.id)?.rigConfig
-                    ?.shape ?? m.entry.rig.parameters.shape.default,
+                index: defaultShape,
                 name: "皮肤默认",
               },
               ...m.shapeOptions.filter((s) => s.index < 8),
+              ...m.shapeOptions.filter(
+                (s) => s.index >= 8 && s.index !== defaultShape,
+              ),
             ].map((shape, index) => (
               <button
                 key={index}
                 className="motion-tile"
                 data-shape={shape.index}
                 aria-pressed={m.config.shape === shape.index}
-                onClick={() => {
-                  m.selectSequence("shape");
-                  m.selectItem(index);
-                }}
+                onClick={() => m.setConfig({ shape: shape.index })}
               >
                 <Thumbnail
                   rig={m.entry.rig}
                   skin={m.skin}
                   config={{ ...m.config, shape: shape.index }}
-                  pose={{ state: 0, expression: m.is3D ? 0 : -1 }}
+                  pose={{ state: 0, expression: -1 }}
                 />
                 <span>{shape.name}</span>
               </button>
@@ -456,86 +536,155 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
           </div>
         </section>
       )}
-      {m.is3D && (
-        <section className="inspector-section">
-          <h3>空间姿态</h3>
-          {["yaw", "pitch", "roll"].map((key) => {
-            const r = m.entry.rig.poseParameters?.[key];
-            return r ? (
-              <Range
-                key={key}
-                label={
-                  (
-                    {
-                      yaw: "左右转动",
-                      pitch: "上下俯仰",
-                      roll: "侧倾",
-                    } as Record<string, string>
-                  )[key]
-                }
-                value={m.pose[key]}
-                min={r.min}
-                max={r.max}
-                onChange={(v) => m.setPose({ [key]: v })}
-              />
-            ) : null;
-          })}
-        </section>
-      )}
       <section className="inspector-section" id="rig-parameters">
         <h3>形态参数</h3>
+        {!mobile && m.entry.rig.parameters.shape && (
+          <Select
+            className="rig-select-field inspector-select-field"
+            value={selectedShapeKey}
+            onChange={(key) => {
+              if (key !== null) m.setConfig({ shape: Number(key) });
+            }}
+          >
+            <Label>基础轮廓</Label>
+            <Select.Trigger id="shape-select">
+              <Select.Value />
+              <Select.Indicator />
+            </Select.Trigger>
+            <Select.Popover className="studio-select-popover">
+              <ListBox aria-label="基础轮廓">
+                {inspectorShapes.map((shape) => (
+                  <ListBox.Item
+                    id={String(shape.index)}
+                    key={shape.index}
+                    textValue={shape.name}
+                  >
+                    <span className="shape-option">
+                      <Thumbnail
+                        rig={m.entry.rig}
+                        skin={m.skin}
+                        config={{ ...m.config, shape: shape.index }}
+                        pose={{ state: 0, expression: -1 }}
+                      />
+                      <span>{shape.name}</span>
+                    </span>
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                ))}
+              </ListBox>
+            </Select.Popover>
+          </Select>
+        )}
+        {m.entry.rig.variants?.temperament && (
+          <div className="inspector-control-group">
+            <span className="inspector-field-label">性格节奏</span>
+            <div
+              className="segmented segmented-compact"
+              role="group"
+              aria-label="性格节奏"
+            >
+              {(
+                [
+                  ["mellow", "柔和"],
+                  ["spry", "灵动"],
+                  ["steady", "稳重"],
+                  ["classic", "经典"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={activeTemperament === value}
+                  onClick={() => m.setVariant("temperament", value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {m.entry.rig.variants?.eyes && (
+          <div className="inspector-control-group">
+            <span className="inspector-field-label">眼睛样式</span>
+            <div className="segmented" role="group" aria-label="眼睛样式">
+              {(
+                [
+                  ["solid", "实心眼"],
+                  ["socket", "眼眶瞳孔"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={(m.skin.variants?.eyes ?? "solid") === value}
+                  onClick={() => m.setVariant("eyes", value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {Object.entries(m.entry.rig.parameters)
           .filter(
             ([k]) =>
               ![
                 "shape",
-                ...(m.is3D ? ["hat", "ears", "orbit"] : []),
                 "customFace",
                 "faceYaw",
                 "facePitch",
                 "faceRoll",
               ].includes(k),
           )
-          .map(([k, r]) =>
-            m.is3D &&
-            ["hat", "orbit", "ears", "perspective", "reference"].includes(k) ? (
-              <label className="spatial-toggle" key={k}>
-                {labels[k] ?? k}
-                <input
-                  type="checkbox"
-                  checked={m.config[k] >= 0.5}
-                  onChange={(e) =>
-                    m.setConfig({ [k]: e.target.checked ? 1 : 0 })
-                  }
-                />
-              </label>
-            ) : (
+          .map(([k, r]) => (
+            <Range
+              key={k}
+              label={labels[k] ?? k}
+              value={m.config[k]}
+              min={r.min}
+              max={r.max}
+              onChange={(v) => m.setConfig({ [k]: v })}
+            />
+          ))}
+      </section>
+      {m.entry.rig.parameters.faceYaw && (
+        <section className="inspector-section" id="face-pose-parameters">
+          <h3>面部默认姿态</h3>
+          {(["faceYaw", "facePitch", "faceRoll"] as const).map((k) => {
+            const r = m.entry.rig.parameters[k];
+            return r ? (
               <Range
                 key={k}
                 label={labels[k] ?? k}
                 value={m.config[k]}
                 min={r.min}
                 max={r.max}
+                step={1}
+                unit="°"
                 onChange={(v) => m.setConfig({ [k]: v })}
               />
-            ),
-          )}
-      </section>
+            ) : null;
+          })}
+        </section>
+      )}
       <section className="inspector-section">
         <h3>当前装配</h3>
         <div className="assembly-row">
           <span className="assembly-dot" /> {m.skin.name}
         </div>
         {m.attachments.length ? (
-          m.attachments.map((a) => (
-            <div key={a.id} className="assembly-row">
-              <span className="assembly-dot" />
-              {parts.find((p) => p.attachment.id === a.type)!.name}
-              <Action title="移除饰品" onPress={() => m.wear(a.type, false)}>
-                <X size={12} />
-              </Action>
-            </div>
-          ))
+          m.attachments.map((a) => {
+            const entry = parts.find((p) => p.attachment.id === a.type)!;
+            return (
+              <div key={a.id} className="assembly-row">
+                <span className="assembly-dot" />
+                {accessoryLabel(a.type, entry.name)}
+                <Action title="移除饰品" onPress={() => m.wear(a.type, false)}>
+                  <X size={12} />
+                </Action>
+              </div>
+            );
+          })
         ) : (
           <p className="muted">尚未佩戴饰品</p>
         )}
@@ -543,10 +692,22 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
     </>
   );
 }
+type ActionGroup = {
+  id: string;
+  label: string;
+  scenes: readonly string[] | null;
+};
+const ACTION_GROUPS: readonly ActionGroup[] = [
+  { id: "all", label: "全部", scenes: null },
+  { id: "cue", label: "标志", scenes: ["cue"] },
+  { id: "body", label: "肢体", scenes: ["body"] },
+  { id: "effect", label: "特效", scenes: ["effect"] },
+];
 function MotionDock({ compact = false }: { compact?: boolean } = {}) {
   const m = useModel();
   const tab = m.sequence;
   const dock = useRef<HTMLElement>(null);
+  const [actionGroup, setActionGroup] = useState("all");
   const [height, setHeight] = useState(() => {
     try {
       const saved = Number(localStorage.getItem("mofli-motion-dock-height"));
@@ -559,6 +720,12 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
   const drag = useRef<{ y: number; height: number } | null>(null);
   const resize = (value: number) =>
     setHeight(Math.max(140, Math.min(maximum, value)));
+  useEffect(() => {
+    setActionGroup("all");
+  }, [m.skin.rig]);
+  useEffect(() => {
+    if (m.cycling && actionGroup !== "all") setActionGroup("all");
+  }, [m.cycling, actionGroup]);
   useEffect(() => {
     if (compact || !dock.current?.parentElement) return;
     const workspace = dock.current.parentElement;
@@ -583,33 +750,46 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
         ?.querySelector('[aria-pressed="true"]')
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab, m.selectedItem, m.cycling]);
-  const expressions = m.is3D
-    ? Array.from({
-        length: Math.max(
-          0,
-          Math.min(
-            63,
-            Math.floor(m.entry.rig.poseParameters?.expression?.max ?? 0) -
-              Math.ceil(m.entry.rig.poseParameters?.expression?.min ?? 0),
-          ),
-        ),
-      })
-    : m.skin.rig === "cat-head"
-      ? catExpressions
-      : expressionOptions;
+  const expressions = expressionOptions;
+  const actionGroups = ACTION_GROUPS;
+  const currentGroup = actionGroups.find((g) => g.id === actionGroup);
+  const visibleStates = m.states
+    .map((state, originalIndex) => ({ state, originalIndex }))
+    .filter(
+      ({ state }) =>
+        !currentGroup?.scenes ||
+        currentGroup.scenes.includes(state.scene ?? "effect"),
+    );
+  const activeState = m.states.find((s) => s.index === m.pose.state);
+  const showFilters = tab === "state" && m.states.length > 8;
+  const actionFilters = showFilters ? (
+    <div className="action-filters" role="group" aria-label="动作场景筛选">
+      {actionGroups.map((group) => (
+        <button
+          type="button"
+          key={group.id}
+          className="action-filter"
+          aria-pressed={actionGroup === group.id}
+          onClick={() => setActionGroup(group.id)}
+        >
+          {group.label}
+        </button>
+      ))}
+    </div>
+  ) : null;
   const choices = (
     <div
       className="motion-strip"
       id={tab === "state" ? "states" : tab + "-choices"}
     >
       {tab === "state"
-        ? m.states.map((s, i) => (
+        ? visibleStates.map(({ state: s, originalIndex }) => (
             <button
               key={s.id}
               data-state={s.id}
               className="motion-tile"
-              aria-pressed={m.selectedItem === i}
-              onClick={() => m.selectItem(i)}
+              aria-pressed={m.selectedItem === originalIndex}
+              onClick={() => m.selectItem(originalIndex)}
             >
               <Thumbnail
                 rig={m.entry.rig}
@@ -624,8 +804,7 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
         : m.items.map((s, i) => (
             <button
               key={i}
-              data-shape={tab === "shape" ? s.index : undefined}
-              data-expression={tab === "expression" ? s.index : undefined}
+              data-expression={s.index}
               aria-label={s.name}
               className="motion-tile"
               aria-pressed={m.selectedItem === i}
@@ -634,16 +813,10 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
               <Thumbnail
                 rig={m.entry.rig}
                 skin={m.skin}
-                config={{
-                  ...m.config,
-                  ...(tab === "shape" ? { shape: s.index } : {}),
-                }}
+                config={m.config}
                 pose={{
                   state: 0,
-                  expression:
-                    tab === "expression"
-                      ? s.index
-                      : (m.entry.rig.poseParameters?.expression?.default ?? -1),
+                  expression: s.index,
                 }}
               />
               <span>{s.name}</span>
@@ -654,6 +827,7 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
   if (compact)
     return (
       <section className="motion-dock" ref={dock}>
+        {actionFilters}
         {choices}
       </section>
     );
@@ -726,14 +900,20 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
                 动作 <Chip size="sm">{m.states.length}</Chip>
                 <Tabs.Indicator />
               </Tabs.Tab>
-              {m.entry.rig.parameters.shape && (
-                <Tabs.Tab id="shape">
-                  基础形状
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              )}
             </Tabs.List>
           </Tabs.ListContainer>
+          {actionFilters}
+          {tab === "expression" && activeState && activeState.index > 0 && (
+            <button
+              type="button"
+              className="dock-combo-pill"
+              title="点击恢复待机动作"
+              onClick={() => m.state(0)}
+            >
+              <span>动作：{activeState.name}</span>
+              <X size={11} />
+            </button>
+          )}
         </div>
         <Tabs.Panel id={tab}>{choices}</Tabs.Panel>
       </Tabs>
@@ -810,19 +990,39 @@ export function Workshop() {
             >
               <Plus size={14} />
             </Action>
-            {!m.is3D && <i />}
-            {!m.is3D && (
-              <Action
-                title="挂载调试"
-                onPress={() => {
-                  m.debug = !m.debug;
-                  m.changed();
-                }}
-              >
-                <Box size={15} />
+            <i />
+            <Action
+              id="shuffle-look"
+              title="随机搭配"
+              onPress={() => m.shuffleAttachments()}
+            >
+              <Shuffle size={14} />
+              <span className="tool-label">随机搭配</span>
+            </Action>
+            <Action
+              id="quick-export-svg"
+              title="导出 SVG"
+              onPress={() => {
+                exportFrameSvg(m.frame(), m.skin.id + ".svg");
+                m.changed("已导出当前 SVG");
+              }}
+            >
+              <Download size={14} />
+              <span className="tool-label">SVG</span>
+            </Action>
+            <i />
+            <Action
+              title="挂载调试"
+              onPress={() => {
+                m.debug = !m.debug;
+                m.changed();
+              }}
+            >
+              <Box size={15} />
+              <span className="tool-label">
                 {m.debug ? "关闭调试" : "挂载调试"}
-              </Action>
-            )}
+              </span>
+            </Action>
           </div>
         </div>
         <div className="transport">

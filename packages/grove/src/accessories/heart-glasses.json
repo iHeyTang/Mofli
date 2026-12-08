@@ -1,0 +1,191 @@
+{
+  "name": "Heart Glasses",
+  "id": "heart-glasses",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "temple-l-bg",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.22, -0.07, 0.05],
+            [-0.255, -0.07, 0.01],
+            [-0.265, -0.065, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-r-bg",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.22, -0.07, 0.05],
+            [0.255, -0.07, 0.01],
+            [0.265, -0.065, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge-bg",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.21, -0.06, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.21, -0.06, 0.05]
+          },
+          "arch": -0.03,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "heart-l-bg",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.105 C -0.055 -0.215 -0.23 -0.205 -0.23 -0.055 C -0.23 0.07 -0.08 0.165 0 0.215 C 0.08 0.165 0.23 0.07 0.23 -0.055 C 0.23 -0.205 0.055 -0.215 0 -0.105 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072
+        }
+      },
+      {
+        "id": "heart-r-bg",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.105 C -0.055 -0.215 -0.23 -0.205 -0.23 -0.055 C -0.23 0.07 -0.08 0.165 0 0.215 C 0.08 0.165 0.23 0.07 0.23 -0.055 C 0.23 -0.205 0.055 -0.215 0 -0.105 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072
+        }
+      },
+      {
+        "id": "temple-l",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.22, -0.07, 0.05],
+            [-0.255, -0.07, 0.01],
+            [-0.265, -0.065, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.032,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-r",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.22, -0.07, 0.05],
+            [0.255, -0.07, 0.01],
+            [0.265, -0.065, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.032,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.21, -0.06, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.21, -0.06, 0.05]
+          },
+          "arch": -0.03,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.032,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "heart-l",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.105 C -0.055 -0.215 -0.23 -0.205 -0.23 -0.055 C -0.23 0.07 -0.08 0.165 0 0.215 C 0.08 0.165 0.23 0.07 0.23 -0.055 C 0.23 -0.205 0.055 -0.215 0 -0.105 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.034
+        }
+      },
+      {
+        "id": "heart-r",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.105 C -0.055 -0.215 -0.23 -0.205 -0.23 -0.055 C -0.23 0.07 -0.08 0.165 0 0.215 C 0.08 0.165 0.23 0.07 0.23 -0.055 C 0.23 -0.205 0.055 -0.215 0 -0.105 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.034
+        }
+      }
+    ]
+  }
+}

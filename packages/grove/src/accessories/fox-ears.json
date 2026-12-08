@@ -1,0 +1,83 @@
+{
+  "name": "Fox Ears",
+  "id": "fox-ears",
+  "mount": "head.sides",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "left-body",
+        "member": "left",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.68,
+          "tipCap": 1.12,
+          "sections": [
+            [0.04, 0.24, -0.03, 0.31, 0.14],
+            [-0.06, -0.02, -0.02, 0.265, 0.125],
+            [-0.18, -0.3, -0.02, 0.175, 0.09],
+            [-0.27, -0.54, -0.03, 0.075, 0.055]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "right-body",
+        "member": "right",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.68,
+          "tipCap": 1.12,
+          "sections": [
+            [-0.04, 0.24, -0.03, 0.31, 0.14],
+            [0.06, -0.02, -0.02, 0.265, 0.125],
+            [0.18, -0.3, -0.02, 0.175, 0.09],
+            [0.27, -0.54, -0.03, 0.075, 0.055]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "left-tuft",
+        "member": "left",
+        "z": 0.09,
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.03 -0.03 Q -0.08 -0.15 -0.14 -0.22 Q -0.09 -0.11 -0.09 -0.02 Z"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "right-tuft",
+        "member": "right",
+        "z": 0.09,
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.03 -0.03 Q 0.08 -0.15 0.14 -0.22 Q 0.09 -0.11 0.09 -0.02 Z"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

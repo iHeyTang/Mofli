@@ -3,7 +3,6 @@ import { Plus, X } from "lucide-react";
 import { model } from "./model.js";
 export function CreatePet() {
   const dialog = useRef<HTMLDialogElement>(null);
-  const dimension = model.is3D ? "3d" : "2d";
   return (
     <>
       <button
@@ -18,12 +17,12 @@ export function CreatePet() {
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            model.create(dimension, String(form.get("name") ?? ""));
+            model.create(String(form.get("name") ?? ""));
             dialog.current?.close();
           }}
         >
           <div className="panel-heading">
-            <span>新建 {dimension.toUpperCase()} 宠物</span>
+            <span>新建宠物</span>
             <button
               type="button"
               aria-label="关闭新建"
@@ -37,7 +36,7 @@ export function CreatePet() {
             <input
               name="name"
               maxLength={60}
-              placeholder={dimension === "3d" ? "Mallow 3D" : "Mallow"}
+              placeholder="Mallow"
             />
           </label>
           <button className="create-pet-submit" type="submit">

@@ -7,14 +7,6 @@ import { PetRegistry, type PetConfig, composeAttachments } from "@mofli/core";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import { beanSkin } from "@mofli/grove/skins/mofli-bean";
 import { shapeOptions, expressionOptions } from "@mofli/grove/rigs/bloub";
-import {
-  expressionOptions as catExpressions,
-  mewRig,
-  catStates,
-} from "@mofli/grove/rigs/mew";
-import { sesame } from "@mofli/grove/skins/cat-ink";
-import { patches } from "@mofli/grove/skins/cat-patches";
-const catSkins = [sesame, patches];
 import { stoneSkin } from "@mofli/grove/skins/mofli-stone";
 import { bloubSkin } from "@mofli/grove/skins/bloub";
 import "./reference.css";
@@ -56,7 +48,6 @@ const catalog: { rig: Rig; name: string; skins: Skin[] }[] = [
     name: "Bloub · 参考骨架",
     skins: [bloubSkin, doughSkin, beanSkin, stoneSkin],
   },
-  { rig: mewRig, name: "Mew", skins: catSkins },
 ];
 for (const pet of project.pets ?? []) {
   const existing = catalog.find((e) => e.rig.id === pet.rig.id);
@@ -70,8 +61,8 @@ for (const pet of project.pets ?? []) {
   else existing.skins[index] = pet.skin;
 }
 const parts = [
-  { name: "Sage Hat", attachment: hat },
-  { name: "Clay Bow", attachment: bow },
+  { name: "Top Hat", attachment: hat },
+  { name: "Bow Tie", attachment: bow },
 ];
 for (const part of project.attachments ?? []) {
   if (parts.some((p) => p.attachment.id === part.attachment.id))
@@ -152,10 +143,8 @@ function mountedInstances() {
 let entry = catalog[0]!;
 let preset = bloubSkin;
 const isBloub = () => entry.rig.id === bloubRig.id;
-const isCat = () => entry.rig.id === mewRig.id;
 const states = () => {
   if (isBloub()) return bloubStates;
-  if (isCat()) return catStates;
   const rule = entry.rig.poseParameters?.state;
   return Array.from(
     {
@@ -240,7 +229,7 @@ function rebuildChoices() {
   for (const key of ["shape", "expression"] as const) {
     const host = $(key + "-choices");
     host.replaceChildren();
-    if (!isBloub() && !isCat()) continue;
+    if (!isBloub()) continue;
     const items =
       key === "shape"
         ? [
@@ -257,10 +246,7 @@ function rebuildChoices() {
                     entry.rig.parameters.shape!.default),
             ),
           ]
-        : [
-            { index: -1, name: "默认" },
-            ...(isBloub() ? expressionOptions : catExpressions),
-          ];
+        : [{ index: -1, name: "默认" }, ...expressionOptions];
     for (const item of items) {
       const button = document.createElement("button");
       button.className = "preview-choice";
@@ -342,7 +328,7 @@ function select(index: number) {
       ? "ORIGINAL SEQUENCE"
       : isBloub()
         ? "SINGLE STATE"
-        : "CAT HEAD RIG";
+        : "EXTERNAL RIG";
   $("cycle").setAttribute("aria-pressed", String(index < 0));
   $<HTMLInputElement>("seek").max = String(duration());
   render();
@@ -501,14 +487,12 @@ function loadSkin(id: string, changeRig = false) {
     ? selected < 0
       ? "ORIGINAL SEQUENCE"
       : "SINGLE STATE"
-    : "CAT HEAD RIG";
+    : "EXTERNAL RIG";
   $("cycle").setAttribute("aria-pressed", String(selected < 0));
   $("assembly").textContent = `${entry.name} / ${preset.name}`;
   $("rig-note").textContent = isBloub()
     ? `当前骨架有 ${entry.skins.length} 款皮肤，可调整形态、表情和饰品。`
-    : isCat()
-      ? "皮肤包含外观与默认耳长、脸型；换肤保留动作和表情。"
-      : "外部骨架：参数来自骨架声明，皮肤由当前项目提供。";
+    : "外部骨架：参数来自骨架声明，皮肤由当前项目提供。";
   $("reference-note").hidden = !isBloub();
   $("attribution").hidden = !isBloub();
   renderer.svg.setAttribute("aria-label", `${entry.name} / ${preset.name}`);
@@ -520,7 +504,7 @@ function syncRigControls() {
   $("rig-parameters").replaceChildren();
   for (const [key, rule] of Object.entries(entry.rig.parameters)) {
     if (
-      (isBloub() || isCat()) &&
+      isBloub() &&
       (key === "shape" ||
         [
           "customFace",
@@ -535,7 +519,7 @@ function syncRigControls() {
       continue;
     const label = document.createElement("label");
     const title =
-      ({ earLength: "耳长", cheek: "脸部饱满度" } as Record<string, string>)[
+      ({ bodyWidth: "体宽", bodyHeight: "体高" } as Record<string, string>)[
         key
       ] ?? key;
     const text = document.createElement("span");
@@ -741,7 +725,7 @@ function applyPet(value: unknown) {
     ? selected < 0
       ? "ORIGINAL SEQUENCE"
       : "SINGLE STATE"
-    : "CAT HEAD RIG";
+    : "EXTERNAL RIG";
   $("cycle").setAttribute("aria-pressed", String(selected < 0));
   $<HTMLInputElement>("seek").max = String(duration());
   render();

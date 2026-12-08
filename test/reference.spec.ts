@@ -44,7 +44,7 @@ test("Mofli render matches original SVG raster across 14 states and transient fr
     const { bloubStates } = await import(
       "/@fs" + root + "/packages/grove/src/rigs/bloub/index.ts"
     );
-    return bloubStates.flatMap(
+    return bloubStates.slice(0, 14).flatMap(
       (s: { id: string; index: number; posterTime: number }) => [
         { id: s.id, index: s.index, time: s.posterTime },
         { id: s.id, index: s.index, time: 0.3 },
@@ -226,78 +226,49 @@ test("manual clicks morph body and eyes through the upstream pose controller", a
   });
 });
 
-test("cat rig separates geometry presets from appearance, sixty-six poses and working playback controls", async ({
+test("unified 2D rig separates geometry presets from appearance, sixty-six poses and working playback controls", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:14517/reference.html");
-  await expect(page.locator("#rig-select option")).toHaveCount(2);
-  await page.selectOption("#rig-select", "cat-head");
+  await expect(page.locator("#rig-select option")).toHaveCount(1);
   await expect(page.locator("#skin-select option")).toHaveText([
-    "Ink",  "Patches",
+    "Bloub",
+    "Mallow",
+    "Pip",
+    "Pebble",
   ]);
   await expect(page.locator("[data-state]")).toHaveCount(66);
-  await expect(page.locator("#cycle")).toBeHidden();
+  await expect(page.locator("#cycle")).toBeVisible();
   await page.locator('[data-state="sleep"]').click();
   await page.locator("#seek").fill("1");
   await page.locator("#play").click();
   const before = await page.locator("#avatar").innerHTML();
   await page.waitForTimeout(100);
   expect(await page.locator("#avatar").innerHTML()).toEqual(before);
-  await page.selectOption("#skin-select", "sesame");
-  await expect(page.locator("#ink")).toHaveValue("#0a0a0c");
-  await page.locator("#face").fill("#123456");
+  await page.selectOption("#skin-select", "mofli-dough");
+  await expect(page.locator("#ink")).toHaveValue("#20231f");
+  await page.locator("#ink").fill("#123456");
   await page.locator("#restore").click();
-  await expect(page.locator("#face")).toHaveValue("#f9f9f9");
+  await expect(page.locator("#ink")).toHaveValue("#20231f");
   await page.locator("#restart").click();
   await page.locator('[data-state="wide"]').click();
   await page.locator("#seek").fill("1");
   const download = page.waitForEvent("download");
   await page.locator("#export").click();
-  expect((await download).suggestedFilename()).toBe("sesame-wide.svg");
+  expect((await download).suggestedFilename()).toBe("bloub-wide.svg");
   await page.screenshot({
-    path: "test-results/cat-desktop.png",
+    path: "test-results/unified-desktop.png",
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
-    path: "test-results/cat-mobile.png",
+    path: "test-results/unified-mobile.png",
     fullPage: true,
   });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
-  await page.selectOption("#rig-select", "bloub-reference");
-  await expect(page.locator("[data-state]")).toHaveCount(66);
-  await expect(page.locator("#cycle")).toBeVisible();
   expect(errors).toEqual([]);
-});
-
-test("cat integrated silhouette remains finite through the full state catalog", async ({
-  page,
-}) => {
-  await page.goto("http://127.0.0.1:14517/reference.html");
-  await page.selectOption("#rig-select", "cat-head");
-  await page.locator("#play").click();
-  const ids = await page
-    .locator("[data-state]")
-    .evaluateAll((es) => es.map((e) => e.getAttribute("data-state")!));
-  for (const id of ids) {
-    await page.locator(`[data-state="${id}"]`).click();
-    await page.locator("#seek").fill("1");
-    await page.screenshot({
-      path: `test-results/cat-${id}.png`,
-      fullPage: true,
-    });
-    const joined = await page.locator("#avatar").evaluate((svg) => {
-      const body = svg.querySelector("mask path") as SVGPathElement;
-      const box = body.getBBox();
-      return (
-        [box.x, box.y, box.width, box.height].every(Number.isFinite) &&
-        !/NaN|Infinity/.test(body.getAttribute("d")!)
-      );
-    });
-    expect(joined, id).toBe(true);
-  }
 });

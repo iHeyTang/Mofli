@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-test("studio connects pointer gaze and primary click to both rigs", async ({
+test("studio connects pointer gaze and primary click to the unified 2D rig", async ({
   page,
 }) => {
   await page.goto("http://127.0.0.1:14517/reference.html");
-  for (const rig of ["bloub-reference", "cat-head"]) {
-    await page.selectOption("#rig-select", rig);
+  for (const skin of ["bloub-reference", "mofli-dough"]) {
+    await page.selectOption("#skin-select", skin);
     await page.locator('[data-state="idle"]').click();
     await page.locator("#avatar").scrollIntoViewIfNeeded();
     const host = page.locator("#avatar"),
@@ -24,10 +24,6 @@ test("studio connects pointer gaze and primary click to both rigs", async ({
     expect(tx(right)).toBeGreaterThan(tx(left));
     await host.click();
     await expect(page.locator("#state-code")).toHaveText("IDLE");
-    if (rig === "cat-head") {
-      await page.waitForTimeout(220);
-      await page.screenshot({ path: "test-results/cat-click-shake.png", fullPage: true });
-    }
     await host.focus();
     await page.keyboard.press("Enter");
   }

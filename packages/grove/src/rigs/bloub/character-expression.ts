@@ -8,7 +8,7 @@ export function characterExpression(base: BotExpression, style: string, mood: Ch
  if(base.eyeCatalog){
   const index={rest:0,curious:12,happy:5,startled:3,irritated:17,love:18}[mood];
   const eyes=structuredClone(base.eyeCatalog[index]!);
-  for(const eye of eyes)eye.lid=resolveEyeComponent(eye,style==='steady');
+  for(const eye of eyes)eye.lid??=resolveEyeComponent(eye,style==='steady');
   return {...base,eyes};
  }
  if(style==='steady')return steadyExpression(base,{rest:-1,curious:11,happy:4,startled:2,irritated:16,love:17}[mood]);

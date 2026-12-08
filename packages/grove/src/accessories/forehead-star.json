@@ -1,0 +1,79 @@
+{
+  "name": "Forehead Star",
+  "id": "forehead-star",
+  "mount": "head.forehead",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "star-bg",
+        "surface": true,
+        "fadeDepth": [0.08, 0.28],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.14 Q 0.022 -0.022 0.14 0 Q 0.022 0.022 0 0.14 Q -0.022 0.022 -0.14 0 Q -0.022 -0.022 0 -0.14 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "star",
+        "surface": true,
+        "fadeDepth": [0.08, 0.28],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.14 Q 0.022 -0.022 0.14 0 Q 0.022 0.022 0 0.14 Q -0.022 0.022 -0.14 0 Q -0.022 -0.022 0 -0.14 Z"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "dot-l",
+        "surface": true,
+        "fadeDepth": [0.08, 0.28],
+        "geometry": {
+          "kind": "ellipse",
+          "cx": -0.22,
+          "cy": 0.02,
+          "rx": 0.028,
+          "ry": 0.028
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.018
+        }
+      },
+      {
+        "id": "dot-r",
+        "surface": true,
+        "fadeDepth": [0.08, 0.28],
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0.22,
+          "cy": 0.02,
+          "rx": 0.028,
+          "ry": 0.028
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.018
+        }
+      }
+    ]
+  }
+}

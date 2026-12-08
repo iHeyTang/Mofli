@@ -99,9 +99,12 @@ export function Shell() {
         />
       </header>
       <Outlet />
-      {m.status && <footer className="app-footer">
-        <span id="status" role="status">{m.status}</span>
-      </footer>}
+      {m.status && (
+        <div className="app-footer status-toast" aria-live="polite">
+          <span className="live-dot" aria-hidden="true" />
+          <span id="status" role="status">{m.status}</span>
+        </div>
+      )}
     </div>
   );
 }

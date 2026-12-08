@@ -1,0 +1,120 @@
+{
+  "name": "Straw Hat",
+  "id": "straw-hat",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.18
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "brim-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.09, 0.06],
+          "rBottom": 0.62,
+          "rTop": 0.61,
+          "yBottom": 0.03,
+          "yTop": -0.016,
+          "depthRatio": 0.85,
+          "tiltX": 0.36,
+          "round": 0.5,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "crown-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.09, 0.06],
+          "rBottom": 0.315,
+          "rTop": 0.285,
+          "yBottom": 0,
+          "yTop": -0.185,
+          "bulge": 0.32,
+          "dome": 0.13,
+          "depthRatio": 0.85,
+          "tiltX": 0.36,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "brim",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.09, 0.06],
+          "rBottom": 0.62,
+          "rTop": 0.61,
+          "yBottom": 0.03,
+          "yTop": -0.016,
+          "depthRatio": 0.85,
+          "tiltX": 0.36,
+          "round": 0.5,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "crown",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.09, 0.06],
+          "rBottom": 0.315,
+          "rTop": 0.285,
+          "yBottom": 0,
+          "yTop": -0.185,
+          "bulge": 0.32,
+          "dome": 0.13,
+          "depthRatio": 0.85,
+          "tiltX": 0.36,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "ribbon",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.09, 0.06],
+          "rBottom": 0.318,
+          "rTop": 0.308,
+          "yBottom": -0.025,
+          "yTop": -0.088,
+          "depthRatio": 0.85,
+          "tiltX": 0.36,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

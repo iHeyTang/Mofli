@@ -1,0 +1,188 @@
+{
+  "name": "Witch Hat",
+  "id": "witch-hat",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.2
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "brim-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.1, 0.06],
+          "rBottom": 0.56,
+          "rTop": 0.54,
+          "yBottom": 0.036,
+          "yTop": -0.016,
+          "depthRatio": 0.84,
+          "tiltX": 0.36,
+          "round": 0.48,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "cone-halo",
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 1.05,
+          "sections": [
+            [0, -0.08, 0.06, 0.28, 0.23],
+            [0.02, -0.28, 0.02, 0.21, 0.175],
+            [0.12, -0.5, -0.02, 0.115, 0.095],
+            [0.27, -0.59, -0.05, 0.045, 0.042]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "brim",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.1, 0.06],
+          "rBottom": 0.56,
+          "rTop": 0.54,
+          "yBottom": 0.036,
+          "yTop": -0.016,
+          "depthRatio": 0.84,
+          "tiltX": 0.36,
+          "round": 0.48,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "cone",
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 1.05,
+          "sections": [
+            [0, -0.08, 0.06, 0.28, 0.23],
+            [0.02, -0.28, 0.02, 0.21, 0.175],
+            [0.12, -0.5, -0.02, 0.115, 0.095],
+            [0.27, -0.59, -0.05, 0.045, 0.042]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "band",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.1, 0.06],
+          "rBottom": 0.265,
+          "rTop": 0.245,
+          "yBottom": -0.028,
+          "yTop": -0.092,
+          "depthRatio": 0.84,
+          "tiltX": 0.36,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "brim-seam",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.1, 0.06],
+          "rBottom": 0.272,
+          "rTop": 0.245,
+          "yBottom": 0.005,
+          "yTop": -0.092,
+          "depthRatio": 0.84,
+          "tiltX": 0.36,
+          "part": "frontRim"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.016,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "buckle-outer",
+        "geometry": {
+          "kind": "roundedPolygon",
+          "points": [
+            [0.073, -0.12, 0.295],
+            [0, -0.117, 0.303],
+            [-0.073, -0.12, 0.295],
+            [-0.073, -0.042, 0.266],
+            [0, -0.039, 0.274],
+            [0.073, -0.042, 0.266]
+          ]
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.018
+        }
+      },
+      {
+        "id": "buckle-inner",
+        "geometry": {
+          "kind": "roundedPolygon",
+          "points": [
+            [0.044, -0.099, 0.294],
+            [0, -0.098, 0.297],
+            [-0.044, -0.099, 0.294],
+            [-0.044, -0.06, 0.278],
+            [0, -0.058, 0.281],
+            [0.044, -0.06, 0.278]
+          ]
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "buckle-pin",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0, -0.078, 0.291],
+            [-0.046, -0.079, 0.287]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.015,
+          "stroke-linecap": "round"
+        }
+      }
+    ]
+  }
+}

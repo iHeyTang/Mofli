@@ -7,7 +7,7 @@
 ## 包与命令
 
 - `@mofli/core`：宿主运行基础设施，无 Studio、Vite 或框架依赖。
-- `@mofli/grove`：统一提供 2 个骨架、6 款皮肤与 20 款纯数据饰品，只依赖 Core。
+- `@mofli/grove`：统一提供 Bloub 骨架、4 款皮肤与 46 款黑白数据饰品，只依赖 Core。
 - 第三方集合：可仅基于 Core 开发，也可导入官方资源扩展；通过 ResourcePack 在同一个 npm 包中提供多类资源。
 - `@mofli/studio`：独立创作工具包，提供 `mofli` CLI；作为创作者项目的开发依赖，不进入其运行时依赖。
 
@@ -31,7 +31,7 @@ cd my-skin
 npm run dev
 ```
 
-`init` 默认安装依赖；可用 `--no-install` 分离创建与安装。已有目录会拒绝覆盖。猫头使用 `--rig mew`。
+`init` 默认安装依赖；可用 `--no-install` 分离创建与安装。已有目录会拒绝覆盖。默认使用 `--rig bloub`。
 
 饰品使用同一流程：
 

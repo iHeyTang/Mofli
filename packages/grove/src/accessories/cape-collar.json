@@ -1,0 +1,148 @@
+{
+  "name": "Cape Collar",
+  "id": "cape-collar",
+  "mount": "head.lower.front",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "wing-l-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.03, 0.07, 0.03, 0.045],
+            [-0.38, 0.04, -0.08, 0.068],
+            [-0.25, 0.28, 0, 0.065]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.052
+        }
+      },
+      {
+        "id": "wing-r-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.03, 0.07, 0.03, 0.045],
+            [0.38, 0.04, -0.08, 0.068],
+            [0.25, 0.28, 0, 0.065]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.052
+        }
+      },
+      {
+        "id": "wing-l",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.03, 0.07, 0.03, 0.045],
+            [-0.38, 0.04, -0.08, 0.068],
+            [-0.25, 0.28, 0, 0.065]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "wing-r",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.03, 0.07, 0.03, 0.045],
+            [0.38, 0.04, -0.08, 0.068],
+            [0.25, 0.28, 0, 0.065]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "trim-l",
+        "z": 0.055,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.075 0.12 Q -0.17 0.215 -0.255 0.265 Q -0.34 0.18 -0.385 0.06"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.016,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "trim-r",
+        "z": 0.055,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.075 0.12 Q 0.17 0.215 0.255 0.265 Q 0.34 0.18 0.385 0.06"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.016,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "clasp-halo",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.09, 0.08],
+          "rx": 0.075,
+          "ry": 0.075,
+          "rz": 0.055
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.04
+        }
+      },
+      {
+        "id": "clasp",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.09, 0.08],
+          "rx": 0.075,
+          "ry": 0.075,
+          "rz": 0.055
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "clasp-gem",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.09, 0.13],
+          "rx": 0.032,
+          "ry": 0.032,
+          "rz": 0.022
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

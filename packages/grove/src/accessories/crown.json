@@ -1,0 +1,193 @@
+{
+  "name": "Mini Crown",
+  "id": "crown",
+  "mount": "head.crown",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    },
+    "hoverHeight": {
+      "min": 0,
+      "max": 0.45,
+      "default": 0.1
+    }
+  },
+  "scaleParameter": "size",
+  "liftParameter": "hoverHeight",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "back-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.11, 0.08],
+          "rBottom": 0.205,
+          "rTop": 0.262,
+          "yBottom": 0,
+          "yTop": -0.215,
+          "depthRatio": 0.86,
+          "tiltX": 0.36,
+          "wave": [5, 0.038],
+          "part": "backWall"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.044
+        }
+      },
+      {
+        "id": "back",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.11, 0.08],
+          "rBottom": 0.205,
+          "rTop": 0.262,
+          "yBottom": 0,
+          "yTop": -0.215,
+          "depthRatio": 0.86,
+          "tiltX": 0.36,
+          "wave": [5, 0.038],
+          "part": "backWall"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "pearl-b1",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.154, -0.428, 0.005],
+          "rx": 0.03,
+          "ry": 0.03,
+          "rz": 0.03
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      },
+      {
+        "id": "pearl-b2",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.154, -0.428, 0.005],
+          "rx": 0.03,
+          "ry": 0.03,
+          "rz": 0.03
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      },
+      {
+        "id": "front-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.11, 0.08],
+          "rBottom": 0.205,
+          "rTop": 0.262,
+          "yBottom": 0,
+          "yTop": -0.215,
+          "depthRatio": 0.86,
+          "tiltX": 0.36,
+          "wave": [5, 0.038],
+          "part": "frontWall"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.038
+        }
+      },
+      {
+        "id": "front",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.11, 0.08],
+          "rBottom": 0.205,
+          "rTop": 0.262,
+          "yBottom": 0,
+          "yTop": -0.215,
+          "depthRatio": 0.86,
+          "tiltX": 0.36,
+          "wave": [5, 0.038],
+          "part": "frontWall"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "band",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.11, 0.08],
+          "rBottom": 0.216,
+          "rTop": 0.224,
+          "yBottom": -0.04,
+          "yTop": -0.08,
+          "depthRatio": 0.86,
+          "tiltX": 0.36,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "pearl-fl",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [-0.249, -0.339, 0.241],
+          "rx": 0.032,
+          "ry": 0.032,
+          "rz": 0.032
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      },
+      {
+        "id": "pearl-fr",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0.249, -0.339, 0.241],
+          "rx": 0.032,
+          "ry": 0.032,
+          "rz": 0.032
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      },
+      {
+        "id": "pearl-fc",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, -0.284, 0.386],
+          "rx": 0.035,
+          "ry": 0.035,
+          "rz": 0.035
+        },
+        "attrs": {
+          "fill": "paper",
+          "stroke": "ink",
+          "stroke-width": 0.022
+        }
+      }
+    ]
+  }
+}

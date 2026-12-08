@@ -1,0 +1,150 @@
+{
+  "name": "Necktie",
+  "id": "necktie",
+  "mount": "head.lower.front",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "blade-halo",
+        "z": 0.01,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.05 0.15 L 0.05 0.15 L 0.102 0.45 Q 0.106 0.48 0.086 0.502 L 0.018 0.572 Q 0 0.59 -0.018 0.572 L -0.086 0.502 Q -0.106 0.48 -0.102 0.45 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.052
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.8,
+          "lag": 0.11,
+          "pivot": [0, 0.11]
+        }
+      },
+      {
+        "id": "blade",
+        "z": 0.01,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.05 0.15 L 0.05 0.15 L 0.102 0.45 Q 0.106 0.48 0.086 0.502 L 0.018 0.572 Q 0 0.59 -0.018 0.572 L -0.086 0.502 Q -0.106 0.48 -0.102 0.45 Z"
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.8,
+          "lag": 0.11,
+          "pivot": [0, 0.11]
+        }
+      },
+      {
+        "id": "stripe-1",
+        "z": 0.014,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.062 0.295 L 0.066 0.238"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.022,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.8,
+          "lag": 0.11,
+          "pivot": [0, 0.11]
+        }
+      },
+      {
+        "id": "stripe-2",
+        "z": 0.014,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.076 0.378 L 0.078 0.312"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.8,
+          "lag": 0.11,
+          "pivot": [0, 0.11]
+        }
+      },
+      {
+        "id": "dimple",
+        "z": 0.014,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.165 L 0 0.215"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.014,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.8,
+          "lag": 0.11,
+          "pivot": [0, 0.11]
+        }
+      },
+      {
+        "id": "knot-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.042, 0.078, 0.045, 0.044],
+            [0.042, 0.078, 0.045, 0.044],
+            [0, 0.132, 0.038, 0.042]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.046
+        }
+      },
+      {
+        "id": "knot",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.042, 0.078, 0.045, 0.044],
+            [0.042, 0.078, 0.045, 0.044],
+            [0, 0.132, 0.038, 0.042]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      }
+    ]
+  }
+}

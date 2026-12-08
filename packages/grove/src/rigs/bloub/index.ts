@@ -7,9 +7,11 @@ import {renderEyeComponent} from "./eye-component.js";
 import {pupilPath,expressiveEye} from "./eye-geometry.js";
 import {characterExpression, characterCatalogExpression, softSocketExpression, type CharacterMood} from "./character-expression.js";
 import { characterProfiles } from "./character-profiles.js";
+import { renderActionCue } from "./action-cues.js";
+import { renderActionFx, type ActionFxLayer } from "./action-fx.js";
 export { shapeOptions, expressionOptions, colorOptions } from "./catalog.js";
 import { SHAPES } from "./vendor/skins.js";
-import { EXPRESSIONS } from "./vendor/expressions.js";
+import { EXPRESSIONS, type BotExpression } from "./vendor/expressions.js";
 import type {
   Rig,
   Frame,
@@ -19,16 +21,23 @@ import type {
   Affine2D,
 } from "@mofli/core";
 import { BotEngine, type BotFrame } from "./vendor/engine.js";
-import { SEQUENCE, STATE_BY_ID, POSES } from "./vendor/states.js";
+import { REST_GAZE } from "@mofli/core/spherical-face";
+import { SEQUENCE, STATE_BY_ID, POSES, type EyeCfg } from "./vendor/states.js";
 import { mixHex } from "./vendor/skins.js";
 import { NOTIF_BLUE } from "./vendor/decor.js";
-export const bloubStates = SEQUENCE.map((id, index) => ({
-  id,
-  name: companionActions.find(a => a.id === id)?.name ?? id,
-  index,
-  duration: STATE_BY_ID.get(id)!.duration,
-  posterTime: POSES[id],
-}));
+export const bloubStates = SEQUENCE.map((id, index) => {
+  const def = STATE_BY_ID.get(id)!;
+  const companion = companionActions.find((a) => a.id === id);
+  return {
+    id,
+    name: companion?.name ?? id,
+    scene: companion?.scene ?? "classic",
+    supportsExpression: Boolean(def.baseFace || def.expressionFace),
+    index,
+    duration: def.duration,
+    posterTime: POSES[id],
+  };
+});
 export const bloubDuration = bloubStates.slice(0, 14).reduce((n, s) => n + s.duration, 0);
 const circle = (
   id: string,
@@ -48,6 +57,8 @@ export function bloubFrame(
   ink = "#0a0a0c",
   paper = "#f9f9f9",
   eyes: "solid" | "socket" = "solid",
+  cueShapes: readonly Shape[] = [],
+  fx?: ActionFxLayer,
 ): Frame {
   const mounts=frame.mounts;
   if (eyes === "socket" || frame.eyes.some(eye=>eye.geometry))
@@ -120,6 +131,7 @@ export function bloubFrame(
         color,
       })),
     })),
+    ...(fx?.resources ?? []),
   ];
   const pupils: Shape[] = [];
   if (eyes === "socket") {
@@ -182,76 +194,205 @@ export function bloubFrame(
       transform: [c, s, -s, c, dot.x, dot.y],
     };
   });
+  const baseShapes: Shape[] = [
+    ...arcs("back"),
+    ...(fx?.behind ?? []),
+    ...(frame.dotsBehind ? dots : []),
+    {
+      id: "paper-body",
+      kind: "path",
+      attrs: { d: frame.bodyPath, fill: paper, opacity: frame.bodyAlpha },
+    },
+    {
+      id: "ink-body",
+      kind: "rect",
+      attrs: {
+        x: -158,
+        y: -158,
+        width: 316,
+        height: 316,
+        fill: ink,
+        opacity: frame.bodyAlpha,
+      },
+      mask: "face-mask",
+    },
+    ...pupils,
+    ...(!frame.dotsBehind ? dots : []),
+  ];
+  const overlaySlot = baseShapes.length;
+  const foregroundShapes: Shape[] = [
+    ...(frame.notif
+      ? [
+          circle(
+            "notification-halo",
+            frame.notif.x,
+            frame.notif.y,
+            frame.notch?.r ?? frame.notif.r + 5.4,
+            paper,
+          ),
+          circle(
+            "notification",
+            frame.notif.x,
+            frame.notif.y,
+            frame.notif.r,
+            NOTIF_BLUE,
+          ),
+        ]
+      : []),
+    ...cueShapes,
+    ...(fx?.front ?? []),
+    ...arcs("front"),
+  ];
   const result: Frame = {
     viewBox: { x: -158, y: -158, width: 316, height: 316 },
+    palette: { ink, paper },
     resources,
-    shapes: [
-      ...arcs("back"),
-      ...(frame.dotsBehind ? dots : []),
-      {
-        id: "paper-body",
-        kind: "path",
-        attrs: { d: frame.bodyPath, fill: paper, opacity: frame.bodyAlpha },
-      },
-      {
-        id: "ink-body",
-        kind: "rect",
-        attrs: {
-          x: -158,
-          y: -158,
-          width: 316,
-          height: 316,
-          fill: ink,
-          opacity: frame.bodyAlpha,
-        },
-        mask: "face-mask",
-      },
-      ...pupils,
-      ...(!frame.dotsBehind ? dots : []),
-      ...(frame.notif
-        ? [
-            circle(
-              "notification",
-              frame.notif.x,
-              frame.notif.y,
-              frame.notif.r,
-              NOTIF_BLUE,
-            ),
-          ]
-        : []),
-      ...arcs("front"),
-    ],
+    shapes: [...baseShapes, ...foregroundShapes],
     mounts,
-    slots: {"head.overlay": 0},
+    slots: { "head.behind": 0, "head.overlay": overlaySlot },
     hitArea: headHitArea,
     anchors: [],
     bounds: { x: -158, y: -158, width: 316, height: 316 },
   };
-  result.slots = {"head.behind":0,"head.overlay":result.shapes.length};
   return result;
+}
+function scaleRadii(radii: readonly number[], bw: number, bh: number): number[] {
+  if (bw === 1 && bh === 1) return radii as number[];
+  const n = radii.length,
+    tau = Math.PI * 2;
+  const sampleAt = (angle: number) => {
+    const pos = ((((angle / tau) * n) % n) + n) % n;
+    const i = Math.floor(pos);
+    return radii[i]! + (radii[(i + 1) % n]! - radii[i]!) * (pos - i);
+  };
+  return Array.from({ length: n }, (_, i) => {
+    const theta = (i * tau) / n;
+    const phi = Math.atan2(Math.sin(theta) / bh, Math.cos(theta) / bw);
+    return sampleAt(phi) * Math.hypot(bw * Math.cos(phi), bh * Math.sin(phi));
+  });
+}
+const TEMPERAMENT_EYE_BASE: Record<string, readonly [number, number]> = {
+  mellow: [0.14, 0.19],
+  spry: [0.14, 0.19],
+  steady: [0.27, 0.57],
+};
+function temperamentCatalog(
+  base: BotExpression,
+  style: string,
+  widthScale: number,
+  heightScale: number,
+  socket: boolean,
+): [EyeCfg, EyeCfg][] {
+  const moodMap: Record<number, CharacterMood> = {
+    [-1]: "rest",
+    0: "rest",
+    2: "startled",
+    4: "happy",
+    11: "curious",
+    16: "irritated",
+    17: "love",
+  };
+  const clampArc = (s: number) => Math.max(0.65, Math.min(1.55, s));
+  return Array.from({ length: 19 }, (_, slot) => {
+    const idx = slot - 1;
+    const mood = moodMap[idx];
+    const resolved = mood
+      ? characterExpression(base, style, mood)
+      : characterCatalogExpression(base, style, idx);
+    const pair = structuredClone(resolved.eyes) as [EyeCfg, EyeCfg];
+    for (const eye of pair) {
+      const curved = Boolean(eye.bend);
+      eye.w *= curved ? clampArc(widthScale) : widthScale;
+      eye.h *= curved ? clampArc(heightScale) : heightScale;
+      if (idx === 17) {
+        if (socket) {
+          eye.heart = 1;
+          eye.eyeHeart = 0;
+        } else {
+          eye.eyeHeart = 1;
+          eye.heart = 0;
+          eye.w = Math.max(eye.w, 0.28);
+          eye.h = Math.max(eye.h, 0.3);
+        }
+      }
+      eye.lid = resolveEyeComponent(eye, socket);
+    }
+    return pair;
+  });
 }
 function profile(skin: Skin) {
   const shape = skin.parameters.shape!;
-  return shape < 0
-    ? null
-    : shape < 8
-      ? SHAPES[shape]!.radii
-      : (skin.design as BloubDesign|undefined)?.contour ?? characterProfiles[shape - 8]!;
+  const bw = skin.parameters.bodyWidth ?? 1;
+  const bh = skin.parameters.bodyHeight ?? 1;
+  if (shape < 0 && bw === 1 && bh === 1) return null;
+  const design = skin.design as BloubDesign | undefined;
+  const useDesignContour =
+    design !== undefined && shape === skin.rigConfig?.shape;
+  const base =
+    shape < 0
+      ? SHAPES[0]!.radii
+      : shape < 8
+        ? SHAPES[shape]!.radii
+        : useDesignContour
+          ? design.contour
+          : characterProfiles[shape - 8]!;
+  return scaleRadii(base, bw, bh);
 }
+const CUE_DEFAULT_EXPRESSION: Partial<Record<string, number>> = {
+  "focus-pulse": 11,
+  "work-pump": 1,
+  "victory-hop": 4,
+  "startled-recoil": 8,
+  "idea-rise": 2,
+  "question-peek": 10,
+  "doze-nod": 15,
+  "cuddle-lean": 4,
+  "happy-dance": 4,
+  "wake-shake": 6,
+  "sorry-bow": 7,
+  "orbit-warmup": 11,
+  "joy-twirl": 4,
+  "boot-pulse": 2,
+  "dream-float": 11,
+};
 function expression(skin: Skin) {
-  const index = skin.parameters.expression!;
-  if (!skin.parameters.customFace)
+  const rawIndex = skin.parameters.expression!;
+  const stateIdx = skin.parameters.state ?? -1;
+  const cueDefault =
+    rawIndex < 0 && stateIdx >= 14
+      ? CUE_DEFAULT_EXPRESSION[bloubStates[stateIdx]?.id ?? ""]
+      : undefined;
+  const index = cueDefault ?? rawIndex;
+  const socket = skin.variants?.eyes === "socket";
+  const requestedTemperament = skin.variants?.temperament;
+  const design = skin.design as BloubDesign | undefined;
+  const effectiveTemperament =
+    requestedTemperament === "classic"
+      ? undefined
+      : (requestedTemperament ?? design?.motion);
+  const eyesCustomized =
+    Math.abs((skin.parameters.eyeWidth ?? 0.186) - 0.186) > 1e-6 ||
+    Math.abs((skin.parameters.eyeHeight ?? 0.412) - 0.412) > 1e-6 ||
+    Math.abs((skin.parameters.eyeSpacing ?? 15.46) - 15.46) > 1e-6;
+  const poseCustomized =
+    Boolean(skin.parameters.customFace) ||
+    Math.abs(skin.parameters.faceYaw ?? 0) > 1e-6 ||
+    Math.abs(skin.parameters.facePitch ?? 0) > 1e-6 ||
+    Math.abs(skin.parameters.faceRoll ?? 0) > 1e-6;
+  if (!poseCustomized && !eyesCustomized && !effectiveTemperament && !socket)
     return index < 0 ? null : EXPRESSIONS[index === 17 ? 4 : index === 16 ? 14 : index]!;
   const base = EXPRESSIONS[index === 17 ? 4 : index === 16 ? 14 : Math.max(0, index)]!;
   const configured = {
     ...base,
     gaze:
       index < 0
-        ? {
-            yaw: skin.parameters.faceYaw!,
-            pitch: skin.parameters.facePitch!,
-            roll: skin.parameters.faceRoll!,
-          }
+        ? poseCustomized
+          ? {
+              yaw: skin.parameters.faceYaw!,
+              pitch: skin.parameters.facePitch!,
+              roll: skin.parameters.faceRoll!,
+            }
+          : REST_GAZE
         : base.gaze,
     split: skin.parameters.eyeSpacing!,
     eyes: base.eyes.map((e) => ({
@@ -260,28 +401,56 @@ function expression(skin: Skin) {
       h: (e.h * skin.parameters.eyeHeight!) / 0.412,
     })) as typeof base.eyes,
   };
-  const design=skin.design as BloubDesign|undefined;
-  if(design){
+  const limit = (v: number, n: number) => Math.max(-n, Math.min(n, v));
+  const clampedGaze = {
+    yaw: limit(configured.gaze.yaw, socket ? 20 : 28),
+    pitch: limit(configured.gaze.pitch, socket ? 18 : 26),
+    roll: limit(configured.gaze.roll, socket ? 18 : 22),
+  };
+  if (design && effectiveTemperament === design.motion) {
     // Authored artwork is the neutral design; rig controls scale that artwork.
     const widthScale = skin.parameters.eyeWidth! / (skin.rigConfig?.eyeWidth ?? 0.186);
     const heightScale = skin.parameters.eyeHeight! / (skin.rigConfig?.eyeHeight ?? 0.412);
     const eyeCatalog = structuredClone(design.expressions);
-    for (const pair of eyeCatalog) for (const eye of pair) {
-      eye.w *= widthScale;
-      eye.h *= heightScale;
-      eye.lid = resolveEyeComponent(eye, skin.variants?.eyes === 'socket');
-    }
-    const eyes=eyeCatalog[index+1]!;
-    const limit=(v:number,n:number)=>Math.max(-n,Math.min(n,v)),socket=skin.variants?.eyes==='socket';
-    return {...configured,eyes,character:design.motion,eyeCatalog,gaze:{yaw:limit(configured.gaze.yaw,socket?20:28),pitch:limit(configured.gaze.pitch,socket?18:26),roll:limit(configured.gaze.roll,socket?18:22)}};
+    for (const pair of eyeCatalog)
+      for (const eye of pair) {
+        eye.w *= widthScale;
+        eye.h *= heightScale;
+        eye.lid = resolveEyeComponent(eye, socket);
+      }
+    const eyes = eyeCatalog[index + 1]!;
+    return {
+      ...configured,
+      eyes,
+      character: design.motion,
+      eyeCatalog,
+      gaze: clampedGaze,
+    };
   }
-  const mood = ({'-1':'rest',0:'rest',2:'startled',4:'happy',11:'curious',16:'irritated',17:'love'} as Record<number,CharacterMood>)[index];
-  const styled = mood && skin.variants?.temperament ? characterExpression(configured,skin.variants.temperament,mood) : skin.variants?.temperament ? characterCatalogExpression(configured,skin.variants.temperament,index) : {...(skin.variants?.eyes === "socket" ? softSocketExpression(configured) : configured)};
-  // Expression eye artwork must not reset the rig's authored head attitude.
-  // Larger custom sockets need a bounded side view, not a forced frontal view.
-  const limit=(v:number,n:number)=>Math.max(-n,Math.min(n,v));
-  const socket=skin.variants?.eyes === "socket";
-  return {...styled,gaze:{yaw:limit(configured.gaze.yaw,socket?20:28),pitch:limit(configured.gaze.pitch,socket?18:26),roll:limit(configured.gaze.roll,socket?18:22)}};
+  if (effectiveTemperament) {
+    const [baseW, baseH] = TEMPERAMENT_EYE_BASE[effectiveTemperament] ?? [
+      0.186, 0.412,
+    ];
+    const widthScale = skin.parameters.eyeWidth! / baseW;
+    const heightScale = skin.parameters.eyeHeight! / baseH;
+    const eyeCatalog = temperamentCatalog(
+      configured,
+      effectiveTemperament,
+      widthScale,
+      heightScale,
+      socket,
+    );
+    const eyes = eyeCatalog[index + 1]!;
+    return {
+      ...configured,
+      eyes,
+      character: effectiveTemperament,
+      eyeCatalog,
+      gaze: clampedGaze,
+    };
+  }
+  const styled = socket ? softSocketExpression(configured) : configured;
+  return { ...styled, gaze: clampedGaze };
 }
 function configured(skin: Skin, id: (typeof bloubStates)[number]["id"]) {
   return new BotEngine(100, id, profile(skin), expression(skin));
@@ -341,13 +510,18 @@ export const bloubRig: Rig = {
   version: 1,
   name: "Bloub reference",
   colors: { body: "#0a0a0c", paper: "#f9f9f9" },
-  variants: { eyes: ["solid", "socket"], temperament: ["mellow", "spry", "steady"] },
+  variants: {
+    eyes: ["solid", "socket"],
+    temperament: ["classic", "mellow", "spry", "steady"],
+  },
   poseParameters: {
     state: { min: -1, max: SEQUENCE.length - 1, default: -1 },
     expression: { min: -1, max: 17, default: -1 },
   },
   parameters: {
     shape: { min: -1, max: 10, default: -1 },
+    bodyWidth: { min: 0.72, max: 1.32, default: 1 },
+    bodyHeight: { min: 0.72, max: 1.32, default: 1 },
     customFace: { min: 0, max: 1, default: 0 },
     eyeWidth: { min: 0.08, max: 0.6, default: 0.186 },
     eyeHeight: { min: 0.1, max: 0.65, default: 0.412 },
@@ -379,7 +553,12 @@ export const bloubRig: Rig = {
       return { prepared: p, transition: "rig" };
     const current = playback(p, skinTime);
     const engine = current.engine.fork();
-    if (skin.parameters.shape !== previousSkin.parameters.shape || JSON.stringify(skin.design)!==JSON.stringify(previousSkin.design))
+    if (
+      skin.parameters.shape !== previousSkin.parameters.shape ||
+      skin.parameters.bodyWidth !== previousSkin.parameters.bodyWidth ||
+      skin.parameters.bodyHeight !== previousSkin.parameters.bodyHeight ||
+      JSON.stringify(skin.design) !== JSON.stringify(previousSkin.design)
+    )
       engine.setShape(profile(skin), current.local);
     if (
       JSON.stringify(skin.parameters) !==
@@ -403,26 +582,76 @@ export const bloubRig: Rig = {
   sample({ time, state, skinTime, skin, reducedMotion, prepared }) {
     if (reducedMotion) {
       const selected = selectedState(skin),
-        state = bloubStates[Math.max(0, selected)]!;
+        chosen = bloubStates[Math.max(0, selected)]!;
+      const sampled = configured(skin, chosen.id).sample(chosen.posterTime);
+      const cueShapes = renderActionCue(
+        chosen.id,
+        chosen.posterTime,
+        chosen.duration,
+        skin.colors.body!,
+        skin.colors.paper!,
+        skin.parameters.bodyWidth ?? 1,
+        skin.parameters.bodyHeight ?? 1,
+        sampled.mounts,
+      );
+      const fx = renderActionFx(
+        chosen.id,
+        chosen.posterTime,
+        chosen.duration,
+        skin.colors.paper!,
+        skin.parameters.bodyWidth ?? 1,
+        skin.parameters.bodyHeight ?? 1,
+        sampled.mounts,
+      );
       return bloubFrame(
-        configured(skin, state.id).sample(state.posterTime),
+        sampled,
         skin.colors.body!,
         skin.colors.paper!,
         skin.variants?.eyes === "socket" ? "socket" : "solid",
+        cueShapes,
+        fx,
       );
     }
     const { engine, local } = playback(prepared as Prepared, skinTime);
+    const selected = selectedState(skin);
+    const chosen = selected >= 0 ? bloubStates[selected] : undefined;
+    const sampled = engine.sample(local, {
+      look: state.look,
+      attention: state.attention,
+      pressed: state.pressed,
+      reaction: time - state.reactionAt,
+      click: state.click,
+    });
+    const cueShapes = chosen
+      ? renderActionCue(
+          chosen.id,
+          local,
+          chosen.duration,
+          skin.colors.body!,
+          skin.colors.paper!,
+          skin.parameters.bodyWidth ?? 1,
+          skin.parameters.bodyHeight ?? 1,
+          sampled.mounts,
+        )
+      : [];
+    const fx = chosen
+      ? renderActionFx(
+          chosen.id,
+          local,
+          chosen.duration,
+          skin.colors.paper!,
+          skin.parameters.bodyWidth ?? 1,
+          skin.parameters.bodyHeight ?? 1,
+          sampled.mounts,
+        )
+      : undefined;
     return bloubFrame(
-      engine.sample(local, {
-        look: state.look,
-        attention: state.attention,
-        pressed: state.pressed,
-        reaction: time - state.reactionAt,
-        click: state.click,
-      }),
+      sampled,
       skin.colors.body!,
       skin.colors.paper!,
       skin.variants?.eyes === "socket" ? "socket" : "solid",
+      cueShapes,
+      fx,
     );
   },
 };

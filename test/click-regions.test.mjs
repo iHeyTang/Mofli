@@ -48,8 +48,8 @@ test('escalation starts from the active pose instead of neutral',()=>{
 });
 test('engine preserves the active frame on ordinary clicks and burst handoff',async()=>{
  const {PetEngine}=await import('@mofli/core');
- const {mewRig,sesame}=await import('@mofli/grove');
- const e=new PetEngine(mewRig,sesame,{pose:{state:0},transitionDuration:0});
+ const {bloubRig,doughSkin}=await import('@mofli/grove');
+ const e=new PetEngine(bloubRig,doughSkin,{pose:{state:0},transitionDuration:0});
  e.handle({type:'tap',hit:hit('crown'),choice:0},0);
  const before=e.sample(.3);
  e.handle({type:'tap',hit:hit('face'),choice:.4},.3);
@@ -62,14 +62,14 @@ test('engine preserves the active frame on ordinary clicks and burst handoff',as
 
 test('single click waits 250ms and a second click replaces it before it is shown', async()=>{
  const {PetEngine}=await import('@mofli/core');
- const {mewRig,sesame}=await import('@mofli/grove');
+ const {bloubRig,doughSkin}=await import('@mofli/grove');
  const seen=[];
- const rig={...mewRig,sample(input){seen.push(input.state);return mewRig.sample(input);}};
- const e=new PetEngine(rig,sesame,{pose:{state:0},transitionDuration:0});
+ const rig={...bloubRig,sample(input){seen.push(input.state);return bloubRig.sample(input);}};
+ const e=new PetEngine(rig,doughSkin,{pose:{state:0},transitionDuration:0});
  e.handle({type:'tap',hit:hit('face'),choice:0},0);
  e.sample(.249); assert.equal(seen.at(-1).click,undefined);
  e.sample(.25); assert.equal(seen.at(-1).click.count,1);
- const second=new PetEngine(rig,sesame,{pose:{state:0},transitionDuration:0});
+ const second=new PetEngine(rig,doughSkin,{pose:{state:0},transitionDuration:0});
  second.handle({type:'tap',hit:hit('face'),choice:0},0);
  second.handle({type:'tap',hit:hit('face'),choice:0},.06);
  second.sample(.06); assert.equal(seen.at(-1).click,undefined);
@@ -80,11 +80,11 @@ test('single click waits 250ms and a second click replaces it before it is shown
 
 test('three clicks wait for quiet while four clicks skip intermediate responses', async()=>{
  const {PetEngine}=await import('@mofli/core');
- const {mewRig,sesame}=await import('@mofli/grove');
+ const {bloubRig,doughSkin}=await import('@mofli/grove');
  let state;
- const rig={...mewRig,sample(input){state=input.state;return mewRig.sample(input);}};
+ const rig={...bloubRig,sample(input){state=input.state;return bloubRig.sample(input);}};
  for(const count of [3,4]) {
-  const e=new PetEngine(rig,sesame,{pose:{state:0},transitionDuration:0});
+  const e=new PetEngine(rig,doughSkin,{pose:{state:0},transitionDuration:0});
   for(let i=0;i<count;i++) {
    const time=i*.06;
    e.handle({type:'tap',hit:hit('face'),choice:0},time);

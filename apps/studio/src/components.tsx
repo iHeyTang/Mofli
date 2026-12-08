@@ -1,5 +1,3 @@
-import { requestSpatialThumbnail } from "./spatial-thumbnails.js";
-import { SpatialStage } from "./spatial-stage.js";
 import {
   useEffect,
   useState,
@@ -11,6 +9,7 @@ import { Button, Slider, Label } from "@heroui/react";
 import {
   PetEngine,
   composeAttachments,
+  headMounts,
   type Attachment,
   type Rig,
   type Skin,
@@ -51,68 +50,14 @@ export function Action({
     </Button>
   );
 }
-export function Thumbnail(props: Parameters<typeof SvgThumbnail>[0]) {
-  return props.rig.dimension === "3d" ? (
-    <SpatialThumbnail {...props} />
-  ) : (
-    <SvgThumbnail {...props} />
-  );
-}
-function SpatialThumbnail({
-  rig,
-  skin,
-  config = {},
-  pose = {},
-  time = 1,
-  spatialAccessory,
-  spatialInstance,
-}: Parameters<typeof SvgThumbnail>[0]) {
-  const ref = useRef<HTMLDivElement>(null);
-  const signature = JSON.stringify([
-    skin,
-    config,
-    pose,
-    time,
-    spatialAccessory,
-    spatialInstance,
-  ]);
-  useEffect(() => {
-    const host = ref.current!;
-    host.replaceChildren();
-    const filtered = Object.fromEntries(
-      Object.entries(pose).filter(([key]) => key in (rig.poseParameters ?? {})),
-    );
-    return requestSpatialThumbnail(
-      rig,
-      skin,
-      config,
-      filtered,
-      time,
-      (url) => {
-        if (!url) {
-          host.textContent = "预览不可用";
-          return;
-        }
-        const img = new Image();
-        img.src = url;
-        img.alt = "";
-        img.setAttribute("aria-hidden", "true");
-        img.style.cssText = "width:100%;height:100%;object-fit:contain";
-        host.replaceChildren(img);
-      },
-      spatialAccessory,
-      spatialInstance,
-    );
-  }, [rig, signature]);
-  return <div className="pet-thumbnail" ref={ref} />;
-}
-function SvgThumbnail({
+export function Thumbnail({
   rig,
   skin,
   config = {},
   pose = {},
   time = 1,
   attachment,
+  attachments,
   accessoryOnly = false,
 }: {
   rig: Rig;
@@ -121,9 +66,8 @@ function SvgThumbnail({
   pose?: RigPose;
   time?: number;
   attachment?: Attachment;
+  attachments?: import("@mofli/core").AttachmentInstance[];
   accessoryOnly?: boolean;
-  spatialAccessory?: string;
-  spatialInstance?: import("@mofli/core").AttachmentInstance;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const signature = JSON.stringify([
@@ -132,6 +76,7 @@ function SvgThumbnail({
     pose,
     time,
     attachment?.id,
+    attachments?.map((a) => [a.id, a.attachment.id, a.parameters]),
     accessoryOnly,
   ]);
   useEffect(() => {
@@ -143,30 +88,60 @@ function SvgThumbnail({
       rigConfig: config,
       pose: filtered,
     }).sample(time, true);
-    // Catalog thumbnails pack paired pieces together; the actual pet keeps rig spacing.
-    if (accessoryOnly && attachment) {
-      const members = frame.mounts?.[attachment.mount]?.members;
-      if (members) {
-        const values = Object.values(members),
-          center =
-            values.reduce((sum, m) => sum + (m.volume?.origin.x ?? 0), 0) /
-            values.length;
-        for (const member of values)
-          if (member.volume) {
-            const x = center + (member.volume.origin.x - center) * 0.35;
-            member.volume.origin.x = x;
-            const [a, b, c, d, , y] = member.matrix;
-            member.matrix = [a, b, c, d, x, y];
-          }
+    // Catalog thumbnails use a clean upright head basis so every icon sits level regardless of skin tilt.
+    if (accessoryOnly && attachment && frame.mounts?.[attachment.mount]) {
+      const neutral = headMounts({
+        center: { x: 0, y: 0 },
+        radius: 100,
+        top: 95,
+        bottom: 95,
+        visibility: 1,
+        gaze: { yaw: 0, pitch: 4, roll: 0 },
+        eyeSplit: 21,
+      });
+      if (neutral[attachment.mount])
+        frame.mounts = { ...frame.mounts, [attachment.mount]: neutral[attachment.mount]! };
+      if (attachment.mount !== "head.eyes") {
+        const members = frame.mounts?.[attachment.mount]?.members;
+        if (members) {
+          const values = Object.values(members),
+            center =
+              values.reduce((sum, m) => sum + (m.volume?.origin.x ?? 0), 0) /
+              values.length;
+          for (const member of values)
+            if (member.volume) {
+              const x = center + (member.volume.origin.x - center) * 0.66;
+              member.volume.origin.x = x;
+              const [a, b, c, d, , y] = member.matrix;
+              member.matrix = [a, b, c, d, x, y];
+            }
+        }
       }
     }
     const mounted = attachment
       ? composeAttachments(frame, [{ id: "preview", attachment }])
-      : frame;
-    if (accessoryOnly)
+      : attachments?.length
+        ? composeAttachments(frame, attachments)
+        : frame;
+    if (accessoryOnly) {
       mounted.shapes = mounted.shapes.filter((s) =>
         s.id.startsWith("attachment-preview-"),
       );
+      if (attachment?.mount === "character.orbit") {
+        mounted.shapes.unshift({
+          id: "orbit-preview-guide",
+          kind: "ellipse",
+          attrs: {
+            cx: 0,
+            cy: -10,
+            rx: 56,
+            ry: 48,
+            fill: frame.palette?.ink ?? "#20231f",
+            opacity: 0.12,
+          },
+        });
+      }
+    }
     renderer.render(mounted);
     if (accessoryOnly) {
       const box = renderer.svg.getBBox();
@@ -190,6 +165,7 @@ export function Range({
   onChange,
   step = 0.01,
   showPercent = false,
+  unit = "",
 }: {
   id?: string;
   label: string;
@@ -199,7 +175,13 @@ export function Range({
   onChange: (v: number) => void;
   step?: number;
   showPercent?: boolean;
+  unit?: string;
 }) {
+  const formatted = showPercent
+    ? `${Math.round(value * 100)}%`
+    : step >= 1
+      ? `${Number.isInteger(value) ? value : Number(value).toFixed(1)}${unit}`
+      : `${Number(value).toFixed(2)}${unit}`;
   return (
     <Slider
       id={id}
@@ -213,7 +195,7 @@ export function Range({
       onChange={(v) => onChange(Math.max(min, Math.min(max, Number(v))))}
     >
       <Label>{label}</Label>
-      <Slider.Output>{showPercent ? `${Math.round(value * 100)}%` : Number(value).toFixed(2)}</Slider.Output>
+      <Slider.Output>{formatted}</Slider.Output>
       <Slider.Track>
         <Slider.Fill />
         <Slider.Thumb />
@@ -248,10 +230,6 @@ export function PlaybackSlider() {
 }
 
 export function PetStage() {
-  const m = useModel();
-  return m.is3D ? <SpatialStage /> : <SvgPetStage />;
-}
-function SvgPetStage() {
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const m = useModel();
@@ -408,7 +386,7 @@ function SvgPetStage() {
       ref={stage}
       className="canvas"
       id="stage"
-      style={{ backgroundColor: m.skin.colors.paper ?? "#f6f7f3" }}
+      style={{ backgroundColor: m.skin.colors.paper ?? "#f7f7f7" }}
     >
       <div id="avatar" ref={host} style={{ transform: `scale(${m.zoom})` }} />
       {m.debug && (

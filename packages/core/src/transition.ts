@@ -132,9 +132,17 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
     } else resources.push(next);
   }
   resources.push(...previous.values());
+  const palette =
+    a.palette && b.palette
+      ? {
+          ink: String(interpolate(a.palette.ink, b.palette.ink, k) ?? b.palette.ink),
+          paper: String(interpolate(a.palette.paper, b.palette.paper, k) ?? b.palette.paper),
+        }
+      : (b.palette ?? a.palette);
   return {
     ...(resources.length ? { resources } : {}),
     ...(b.viewBox ? { viewBox: b.viewBox } : {}),
+    ...(palette ? { palette } : {}),
     shapes,
     ...(b.hitArea ? {hitArea:b.hitArea} : {}),
     ...((a.mounts||b.mounts)?{mounts:blendMountFrames(a.mounts,b.mounts,k)}:{}),

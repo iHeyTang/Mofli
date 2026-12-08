@@ -1,0 +1,186 @@
+{
+  "name": "Monocle",
+  "id": "monocle",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "chain-bg",
+        "member": "right",
+        "z": 0.044,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.256 0.026 C 0.335 0.14 0.375 0.285 0.365 0.44"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.038,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.06,
+          "frequency": 1.85,
+          "lag": 0.12,
+          "pivot": [0.256, 0.026]
+        }
+      },
+      {
+        "id": "drop-bg",
+        "member": "right",
+        "z": 0.044,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0.365,
+          "cy": 0.452,
+          "rx": 0.036,
+          "ry": 0.036
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.06,
+          "frequency": 1.85,
+          "lag": 0.12,
+          "pivot": [0.256, 0.026]
+        }
+      },
+      {
+        "id": "rim-bg",
+        "member": "right",
+        "z": 0.048,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.244,
+          "ry": 0.244
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.056
+        }
+      },
+      {
+        "id": "clasp-bg",
+        "member": "right",
+        "z": 0.048,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0.256,
+          "cy": 0.024,
+          "rx": 0.04,
+          "ry": 0.04
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "chain",
+        "member": "right",
+        "z": 0.045,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.256 0.026 C 0.335 0.14 0.375 0.285 0.365 0.44"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.015,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.06,
+          "frequency": 1.85,
+          "lag": 0.12,
+          "pivot": [0.256, 0.026]
+        }
+      },
+      {
+        "id": "drop",
+        "member": "right",
+        "z": 0.045,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0.365,
+          "cy": 0.452,
+          "rx": 0.02,
+          "ry": 0.02
+        },
+        "attrs": {
+          "fill": "paper"
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.06,
+          "frequency": 1.85,
+          "lag": 0.12,
+          "pivot": [0.256, 0.026]
+        }
+      },
+      {
+        "id": "rim",
+        "member": "right",
+        "z": 0.048,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.244,
+          "ry": 0.244
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.025
+        }
+      },
+      {
+        "id": "clasp",
+        "member": "right",
+        "z": 0.049,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0.256,
+          "cy": 0.024,
+          "rx": 0.022,
+          "ry": 0.022
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "glint",
+        "member": "right",
+        "z": 0.052,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.145 -0.095 L -0.088 -0.152"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.015,
+          "stroke-linecap": "round"
+        }
+      }
+    ]
+  }
+}

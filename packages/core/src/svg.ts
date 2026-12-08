@@ -39,6 +39,7 @@ export function createSvgRenderer(
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 320 320");
   svg.setAttribute("role", "img");
+  svg.style.overflow = "visible";
   const defs = document.createElementNS(NS, "defs"),
     body = document.createElementNS(NS, "g"),
     debugLayer = document.createElementNS(NS, "g");

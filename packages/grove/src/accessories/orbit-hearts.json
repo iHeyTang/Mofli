@@ -1,0 +1,80 @@
+{
+  "name": "Orbit Hearts",
+  "id": "orbit-hearts",
+  "mount": "character.orbit",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "heart-1",
+        "z": 0.4,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, -1.12, -0.58],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.055 C -0.032 -0.12 -0.135 -0.115 -0.135 -0.028 C -0.135 0.045 -0.045 0.1 0 0.13 C 0.045 0.1 0.135 0.045 0.135 -0.028 C 0.135 -0.115 0.032 -0.12 0 -0.055 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.036
+        }
+      },
+      {
+        "id": "heart-2",
+        "z": 0.3,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, 1.12, -0.45],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.044 C -0.025 -0.095 -0.105 -0.092 -0.105 -0.022 C -0.105 0.036 -0.036 0.08 0 0.104 C 0.036 0.08 0.105 0.036 0.105 -0.022 C 0.105 -0.092 0.025 -0.095 0 -0.044 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.032
+        }
+      },
+      {
+        "id": "heart-3",
+        "z": -0.3,
+        "behindDepth": 0,
+        "localTransform": [1, 0, 0, 1, 0.2, -0.82],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 -0.035 C -0.02 -0.075 -0.085 -0.072 -0.085 -0.018 C -0.085 0.028 -0.028 0.064 0 0.082 C 0.028 0.064 0.085 0.028 0.085 -0.018 C 0.085 -0.072 0.02 -0.075 0 -0.035 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.028
+        }
+      }
+    ],
+    "variables": {
+      "a1": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.8] }, 2.2] },
+      "a2": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.8] }, 4.3] },
+      "a3": { "op": "add", "args": [{ "op": "mul", "args": [{ "time": true }, 0.8] }, 0.2] }
+    },
+    "channels": [
+      { "path": ["nodes", 0, "localTransform", 4], "value": { "op": "mul", "args": [1.18, { "op": "cos", "args": [{ "variable": "a1" }] }] } },
+      { "path": ["nodes", 0, "localTransform", 5], "value": { "op": "add", "args": [-0.38, { "op": "mul", "args": [0.22, { "op": "sin", "args": [{ "variable": "a1" }] }] }] } },
+      { "path": ["nodes", 0, "z"], "value": { "op": "mul", "args": [0.92, { "op": "sin", "args": [{ "variable": "a1" }] }] } },
+      { "path": ["nodes", 1, "localTransform", 4], "value": { "op": "mul", "args": [1.2, { "op": "cos", "args": [{ "variable": "a2" }] }] } },
+      { "path": ["nodes", 1, "localTransform", 5], "value": { "op": "add", "args": [-0.16, { "op": "mul", "args": [-0.22, { "op": "sin", "args": [{ "variable": "a2" }] }] }] } },
+      { "path": ["nodes", 1, "z"], "value": { "op": "mul", "args": [0.92, { "op": "sin", "args": [{ "variable": "a2" }] }] } },
+      { "path": ["nodes", 2, "localTransform", 4], "value": { "op": "mul", "args": [1.12, { "op": "cos", "args": [{ "variable": "a3" }] }] } },
+      { "path": ["nodes", 2, "localTransform", 5], "value": { "op": "add", "args": [-0.54, { "op": "mul", "args": [0.18, { "op": "sin", "args": [{ "variable": "a3" }] }] }] } },
+      { "path": ["nodes", 2, "z"], "value": { "op": "mul", "args": [0.88, { "op": "sin", "args": [{ "variable": "a3" }] }] } }
+    ]
+  }
+}

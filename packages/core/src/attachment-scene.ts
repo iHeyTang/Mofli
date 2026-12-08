@@ -8,19 +8,38 @@ import type { Attachment, AttachmentContext } from "./attachments.js";
 import type { Shape } from "./index.js";
 
 export type AttachmentPoint = readonly [number, number, number];
+export type AttachmentSphere = readonly [number, number, number, number];
 type Cubic = readonly [number, number, number, number, number, number];
-export type AttachmentMotion = {
-  kind: "sway";
-  amplitude?: number;
-  frequency?: number;
-  phase?: number;
-  lag?: number;
-};
+export type AttachmentMotion =
+  | {
+      kind: "sway";
+      amplitude?: number;
+      frequency?: number;
+      phase?: number;
+      lag?: number;
+      pivot?: readonly [number, number];
+    }
+  | {
+      kind: "bounce";
+      amplitude?: number;
+      frequency?: number;
+      phase?: number;
+      squash?: number;
+      bend?: number;
+      twitch?: number;
+      pivot?: readonly [number, number];
+    };
 interface Binding {
   localTransform?:readonly [number,number,number,number,number,number];
   member?: string;
   surface?: boolean;
   motion?: AttachmentMotion;
+  z?: number;
+  curveZ?: number;
+  rotateY?: number;
+  slot?: string;
+  behindDepth?: number;
+  fadeDepth?: readonly [number, number];
 }
 export type AttachmentGeometry =
   | {
@@ -30,6 +49,60 @@ export type AttachmentGeometry =
       rx: number;
       ry: number;
       z?: number;
+      plane?: "xy" | "xz";
+      tiltX?: number;
+      tiltZ?: number;
+      arc?: "front" | "back";
+    }
+  | {
+      kind: "ellipsoid";
+      center?: AttachmentPoint;
+      rx: number;
+      ry: number;
+      rz: number;
+      tiltX?: number;
+      tiltY?: number;
+      tiltZ?: number;
+    }
+  | {
+      kind: "sphereHull";
+      spheres: readonly AttachmentSphere[];
+    }
+  | {
+      kind: "tube";
+      points: readonly AttachmentSphere[];
+    }
+  | {
+      kind: "sculpt";
+      sections: readonly (readonly [number, number, number, number, number])[];
+      baseCap?: number;
+      tipCap?: number;
+      part?: "silhouette" | "innerEdge" | "outerEdge";
+      edgeRange?: readonly [number, number];
+      side?: -1 | 1;
+    }
+  | {
+      kind: "cylinder";
+      offset?: AttachmentPoint;
+      rBottom: number;
+      yBottom: number;
+      rTop: number;
+      yTop: number;
+      depthRatio?: number;
+      tiltX?: number;
+      tiltZ?: number;
+      wave?: readonly [number, number];
+      dome?: number;
+      bulge?: number;
+      round?: number;
+      part?:
+        | "silhouette"
+        | "frontBand"
+        | "backWall"
+        | "frontWall"
+        | "topRim"
+        | "frontRim"
+        | "backRim";
     }
   | { kind: "path"; d: string }
   | {
@@ -42,15 +115,31 @@ export type AttachmentGeometry =
     }
   | { kind: "polygon"; points: readonly AttachmentPoint[] }
   | { kind: "roundedPolygon"; points: readonly AttachmentPoint[] }
+  | { kind: "polyline"; points: readonly AttachmentPoint[]; closed?: boolean }
+  | {
+      kind: "bridge";
+      from: { member?: string; point: AttachmentPoint };
+      to: { member?: string; point: AttachmentPoint };
+      arch?: number;
+      depth?: number;
+    }
   | {
       kind: "cubic";
       start: readonly [number, number];
       segments: readonly Cubic[];
     };
+export interface AttachmentNodeAttrs {
+  fill?: string;
+  stroke?: string;
+  "stroke-width"?: number;
+  "stroke-linecap"?: "butt" | "round" | "square";
+  "stroke-linejoin"?: "miter" | "round" | "bevel";
+  opacity?: number;
+}
 export interface AttachmentNode extends Binding {
   id: string;
   geometry: AttachmentGeometry;
-  attrs: { fill: string; opacity?: number };
+  attrs: AttachmentNodeAttrs;
 }
 export interface AttachmentMesh {
   kind: "mesh";
@@ -74,6 +163,8 @@ export interface AttachmentDefinition {
   parameters?: Attachment["parameters"];
   /** Uniform authored geometry scale, applied before mount projection. */
   scaleParameter?: string;
+  /** Optional upward offset (along -down in mount space), applied after scaling. */
+  liftParameter?: string;
   space?: "projected" | "flat";
   scene: AttachmentScene | ((input: AttachmentSceneInput) => AttachmentScene);
 }
@@ -84,11 +175,36 @@ const oval = (
   rx: number,
   ry: number,
   z = 0,
-): AttachmentPoint[] =>
-  Array.from({ length: 32 }, (_, i) => {
+  plane: "xy" | "xz" = "xy",
+  tiltX = 0,
+  tiltZ = 0,
+): AttachmentPoint[] => {
+  if (plane !== "xy" && plane !== "xz")
+    throw new Error("Invalid ellipse plane");
+  if (!Number.isFinite(tiltX) || !Number.isFinite(tiltZ))
+    throw new Error("Invalid ellipse tilt");
+  if (plane === "xz") {
+    const cx = Math.cos(tiltX),
+      sx = Math.sin(tiltX),
+      cz = Math.cos(tiltZ),
+      sz = Math.sin(tiltZ);
+    const ux = cz,
+      uy = cx * sz,
+      uz = -sx * sz;
+    const wy = sx,
+      wz = cx;
+    return Array.from({ length: 48 }, (_, i) => {
+      const t = (i * Math.PI * 2) / 48,
+        c = rx * Math.cos(t),
+        s = ry * Math.sin(t);
+      return [x + c * ux, y + c * uy + s * wy, z + c * uz + s * wz];
+    });
+  }
+  return Array.from({ length: 32 }, (_, i) => {
     const t = (i * Math.PI) / 16;
     return [x + rx * Math.cos(t), y + ry * Math.sin(t), z];
   });
+};
 function cubic(
   start: readonly [number, number],
   segments: readonly Cubic[],
@@ -111,7 +227,7 @@ function cubic(
   return points;
 }
 /** Explicit supported SVG subset. Reject unsupported commands rather than silently distort them. */
-function pathPoints(d: string): AttachmentPoint[] {
+function pathPoints(d: string): { points: AttachmentPoint[]; closed: boolean } {
   const tokens =
     d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) ?? [];
   if (
@@ -123,7 +239,8 @@ function pathPoints(d: string): AttachmentPoint[] {
     throw new Error("Invalid attachment path");
   let at = 0,
     x = 0,
-    y = 0;
+    y = 0,
+    closed = false;
   const points: AttachmentPoint[] = [];
   const number = () => {
     const value = Number(tokens[at++]);
@@ -176,17 +293,40 @@ function pathPoints(d: string): AttachmentPoint[] {
     } else if (cmd === "Z") {
       if (at !== tokens.length)
         throw new Error("Use separate nodes for attachment subpaths");
+      closed = true;
     } else
       throw new Error(
         `Unsupported attachment path command: ${cmd}; use absolute M/L/Q/C/Z`,
       );
   }
-  return points;
+  return { points, closed };
 }
-function geometryPoints(g: AttachmentGeometry): readonly AttachmentPoint[] {
+function geometryPoints(
+  g: Exclude<
+    AttachmentGeometry,
+    | { kind: "bridge" }
+    | { kind: "cylinder" }
+    | { kind: "ellipsoid" }
+    | { kind: "sphereHull" }
+    | { kind: "tube" }
+    | { kind: "sculpt" }
+  >,
+): { points: readonly AttachmentPoint[]; closed: boolean } {
   switch (g.kind) {
     case "ellipse":
-      return oval(g.cx, g.cy, g.rx, g.ry, g.z);
+      return {
+        points: oval(
+          g.cx,
+          g.cy,
+          g.rx,
+          g.ry,
+          g.z,
+          g.plane,
+          g.tiltX,
+          g.tiltZ,
+        ),
+        closed: true,
+      };
     case "path":
       return pathPoints(g.d);
     case "rect": {
@@ -197,9 +337,11 @@ function geometryPoints(g: AttachmentGeometry): readonly AttachmentPoint[] {
       );
     }
     case "polygon":
-      return g.points;
+      return { points: g.points, closed: true };
+    case "polyline":
+      return { points: g.points, closed: Boolean(g.closed) };
     case "cubic":
-      return cubic(g.start, g.segments);
+      return { points: cubic(g.start, g.segments), closed: true };
     case "roundedPolygon": {
       const pts = g.points,
         result: AttachmentPoint[] = [];
@@ -219,7 +361,7 @@ function geometryPoints(g: AttachmentGeometry): readonly AttachmentPoint[] {
           );
         }
       }
-      return result;
+      return { points: result, closed: true };
     }
   }
 }
@@ -235,42 +377,1271 @@ function animate(
   const origin = ctx.project([0, 0, 0], member),
     up = ctx.project([0, -1, 0], member);
   const roll = Math.atan2(up.x - origin.x, origin.y - up.y);
+  const [px, py] = m.pivot ?? [0, 0],
+    dx = p[0] - px,
+    dy = p[1] - py,
+    z = p[2];
+  if (m.kind === "bounce") {
+    const w = m.frequency ?? 1.65;
+    const base = Math.sin(t * w + phase);
+    const lag = Math.sin(t * w + phase - 0.85);
+    const twitchAmp = m.twitch ?? 0;
+    let twitchAngle = 0,
+      twitchSquash = 0,
+      twitchBend = 0;
+    if (twitchAmp !== 0) {
+      const period = 4.4,
+        win = 0.78,
+        offset =
+          m.phase !== undefined ? m.phase : member === "right" ? 3.25 : 1.25;
+      const u = (((t - offset) % period) + period) % period;
+      if (u < win) {
+        const env =
+          Math.min(1, u / 0.055) *
+          Math.exp(-u * 4.2) *
+          Math.max(0, 1 - u / win);
+        const dir = member === "right" ? -1 : 1;
+        twitchAngle = dir * twitchAmp * env * Math.sin(u * 24);
+        twitchSquash = twitchAmp * 0.55 * env * Math.cos(u * 24);
+        twitchBend = dir * twitchAmp * 2.2 * env * Math.sin(u * 24 - 0.75);
+      }
+    }
+    const rawSq =
+      (m.squash ?? 0) * Math.sin(t * w + phase + 0.35) + twitchSquash;
+    const sq = Math.max(-0.35, Math.min(0.35, rawSq));
+    const sy = 1 + sq,
+      sx = 1 / (1 + sq * 0.82);
+    const rx = dx * sx,
+      ry = dy * sy,
+      r = Math.hypot(rx, ry);
+    const baseAngle = -roll * 0.38 + (m.amplitude ?? 0.04) * base + twitchAngle;
+    const theta =
+      baseAngle + r * (m.bend ?? 0.14) * (lag - roll * 0.35 + twitchBend);
+    const c = Math.cos(theta),
+      s = Math.sin(theta);
+    return [px + rx * c - ry * s, py + rx * s + ry * c, z];
+  }
   const angle =
     -roll * 0.35 +
     (m.amplitude ?? 0.14) * Math.sin(t * (m.frequency ?? 2.15) + phase) +
     0.045 * Math.sin(t * 3.7 + phase);
   const c = Math.cos(angle),
-    s = Math.sin(angle),
-    [x, y, z] = p;
+    s = Math.sin(angle);
   return [
-    x * c -
-      y * s +
-      Math.max(0, y) ** 2 *
+    px +
+      dx * c -
+      dy * s +
+      Math.max(0, dy) ** 2 *
         (m.lag ?? 0.2) *
         Math.sin(t * (m.frequency ?? 2.15) + phase - 1.2),
-    x * s + y * c,
+    py + dx * s + dy * c,
     z,
   ];
 }
-const path = (points: readonly { x: number; y: number }[]) =>
+const path = (points: readonly { x: number; y: number }[], closed = true) =>
   points
     .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(3)} ${p.y.toFixed(3)}`)
-    .join(" ") + " Z";
+    .join(" ") + (closed ? " Z" : "");
+const defaultPalette = { ink: "#181a17", paper: "#f9f9f6" };
+const resolveColor = (
+  value: string,
+  palette: { ink: string; paper: string },
+) => (value === "ink" ? palette.ink : value === "paper" ? palette.paper : value);
+function unitScale(ctx: AttachmentContext, member?: string): number {
+  const o = ctx.project([0, 0, 0], member),
+    rx = ctx.project([1, 0, 0], member),
+    dy = ctx.project([0, 1, 0], member),
+    fz = ctx.project([0, 0, 1], member);
+  const sum =
+    (rx.x - o.x) ** 2 +
+    (rx.y - o.y) ** 2 +
+    (dy.x - o.x) ** 2 +
+    (dy.y - o.y) ** 2 +
+    (fz.x - o.x) ** 2 +
+    (fz.y - o.y) ** 2;
+  return Math.sqrt(sum / 2);
+}
+function resolveNodeAttrs(
+  attrs: AttachmentNodeAttrs,
+  palette: { ink: string; paper: string },
+  strokeScale = 1,
+): Record<string, string | number> {
+  if (attrs.fill === undefined && attrs.stroke === undefined)
+    throw new Error("Attachment node requires fill or stroke");
+  if (
+    attrs.opacity !== undefined &&
+    (!Number.isFinite(attrs.opacity) || attrs.opacity < 0 || attrs.opacity > 1)
+  )
+    throw new Error("Invalid scene opacity");
+  if (
+    attrs["stroke-width"] !== undefined &&
+    (!Number.isFinite(attrs["stroke-width"]) || attrs["stroke-width"] < 0)
+  )
+    throw new Error("Invalid scene stroke width");
+  if (
+    attrs["stroke-linecap"] !== undefined &&
+    !["butt", "round", "square"].includes(attrs["stroke-linecap"])
+  )
+    throw new Error("Invalid scene stroke linecap");
+  if (
+    attrs["stroke-linejoin"] !== undefined &&
+    !["miter", "round", "bevel"].includes(attrs["stroke-linejoin"])
+  )
+    throw new Error("Invalid scene stroke linejoin");
+  const out: Record<string, string | number> = {
+    fill:
+      attrs.fill !== undefined ? resolveColor(attrs.fill, palette) : "none",
+    "stroke-linejoin": attrs["stroke-linejoin"] ?? "round",
+  };
+  if (attrs.stroke !== undefined)
+    out.stroke = resolveColor(attrs.stroke, palette);
+  if (attrs["stroke-width"] !== undefined)
+    out["stroke-width"] = Number((attrs["stroke-width"] * strokeScale).toFixed(3));
+  if (attrs["stroke-linecap"] !== undefined)
+    out["stroke-linecap"] = attrs["stroke-linecap"];
+  if (attrs.opacity !== undefined) out.opacity = attrs.opacity;
+  return out;
+}
+function ellipsoidPoints(
+  g: Extract<AttachmentGeometry, { kind: "ellipsoid" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+  motion?: AttachmentMotion,
+): { points: { x: number; y: number }[]; depth: number } {
+  const c = g.center ?? [0, 0, 0];
+  const tx = g.tiltX ?? 0,
+    ty = g.tiltY ?? 0,
+    tz = g.tiltZ ?? 0;
+  if (
+    c.length !== 3 ||
+    !c.every(Number.isFinite) ||
+    !Number.isFinite(g.rx) ||
+    !Number.isFinite(g.ry) ||
+    !Number.isFinite(g.rz) ||
+    g.rx <= 0 ||
+    g.ry <= 0 ||
+    g.rz <= 0 ||
+    !Number.isFinite(tx) ||
+    !Number.isFinite(ty) ||
+    !Number.isFinite(tz)
+  )
+    throw new Error("Invalid ellipsoid geometry");
+  const rot = ([x, y, z]: AttachmentPoint): AttachmentPoint => {
+    const cx = Math.cos(tx),
+      sx = Math.sin(tx);
+    const y1 = y * cx - z * sx,
+      z1 = y * sx + z * cx;
+    const cy = Math.cos(ty),
+      sy = Math.sin(ty);
+    const x2 = x * cy + z1 * sy,
+      z2 = -x * sy + z1 * cy;
+    const cz = Math.cos(tz),
+      sz = Math.sin(tz);
+    return [x2 * cz - y1 * sz, x2 * sz + y1 * cz, z2];
+  };
+  const proj = (p: AttachmentPoint) => {
+    const a = animate(p, motion, ctx, member);
+    return ctx.project([a[0] * scale, a[1] * scale, a[2] * scale], member);
+  };
+  const base = proj(c);
+  const U = rot([g.rx, 0, 0]),
+    V = rot([0, g.ry, 0]),
+    W = rot([0, 0, g.rz]);
+  const pU = proj([c[0] + U[0], c[1] + U[1], c[2] + U[2]]);
+  const pV = proj([c[0] + V[0], c[1] + V[1], c[2] + V[2]]);
+  const pW = proj([c[0] + W[0], c[1] + W[1], c[2] + W[2]]);
+  const ux = pU.x - base.x,
+    uy = pU.y - base.y;
+  const vx = pV.x - base.x,
+    vy = pV.y - base.y;
+  const wx = pW.x - base.x,
+    wy = pW.y - base.y;
+  const a = ux * ux + vx * vx + wx * wx;
+  const b = ux * uy + vx * vy + wx * wy;
+  const d = uy * uy + vy * vy + wy * wy;
+  const tr = a + d,
+    disc = Math.hypot(a - d, 2 * b);
+  const r1 = Math.sqrt(Math.max(0, (tr + disc) / 2));
+  const r2 = Math.sqrt(Math.max(0, (tr - disc) / 2));
+  const phi = 0.5 * Math.atan2(2 * b, a - d);
+  const cp = Math.cos(phi),
+    sp = Math.sin(phi);
+  const points = Array.from({ length: 48 }, (_, i) => {
+    const t = (i * Math.PI * 2) / 48;
+    const lx = r1 * Math.cos(t),
+      ly = r2 * Math.sin(t);
+    return {
+      x: base.x + lx * cp - ly * sp,
+      y: base.y + lx * sp + ly * cp,
+    };
+  });
+  return { points, depth: base.depth };
+}
+function sphereHullPoints(
+  g: Extract<AttachmentGeometry, { kind: "sphereHull" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+  motion?: AttachmentMotion,
+): { points: { x: number; y: number }[]; depth: number } {
+  if (
+    !Array.isArray(g.spheres) ||
+    g.spheres.length < 1 ||
+    g.spheres.some(
+      (s) => s.length !== 4 || !s.every(Number.isFinite) || s[3] <= 0,
+    )
+  )
+    throw new Error("Invalid sphereHull geometry");
+  const rScale = unitScale(ctx, member) * scale;
+  const circles = g.spheres.map(([x, y, z, r]) => {
+    const a = animate([x, y, z], motion, ctx, member);
+    const p = ctx.project([a[0] * scale, a[1] * scale, a[2] * scale], member);
+    return { x: p.x, y: p.y, r: r * rScale, depth: p.depth };
+  });
+  const depth =
+    circles.reduce((s, c) => s + c.depth, 0) / circles.length;
+  const pt = (c: { x: number; y: number; r: number }, t: number) => ({
+    x: c.x + c.r * Math.cos(t),
+    y: c.y + c.r * Math.sin(t),
+  });
+  if (circles.length === 1) {
+    return {
+      points: Array.from({ length: 48 }, (_, i) =>
+        pt(circles[0]!, (i * Math.PI * 2) / 48),
+      ),
+      depth,
+    };
+  }
+  const M = 128,
+    TAU = Math.PI * 2;
+  const winners = Array.from({ length: M }, (_, i) => {
+    const t = (i * TAU) / M,
+      ct = Math.cos(t),
+      st = Math.sin(t);
+    let best = 0,
+      bestVal = -Infinity;
+    for (let k = 0; k < circles.length; k++) {
+      const c = circles[k]!;
+      const val = c.x * ct + c.y * st + c.r;
+      if (val > bestVal) {
+        bestVal = val;
+        best = k;
+      }
+    }
+    return best;
+  });
+  const splitAngle = (
+    c1: { x: number; y: number; r: number },
+    c2: { x: number; y: number; r: number },
+    a0: number,
+    a1: number,
+  ) => {
+    const dx = c2.x - c1.x,
+      dy = c2.y - c1.y,
+      D = Math.hypot(dx, dy);
+    const mid = (a0 + a1) / 2;
+    if (D < 1e-7) return mid;
+    const cosVal = Math.max(-1, Math.min(1, (c1.r - c2.r) / D));
+    const phi = Math.atan2(dy, dx),
+      delta = Math.acos(cosVal);
+    const norm = (a: number) => a + TAU * Math.round((mid - a) / TAU);
+    const rA = norm(phi + delta),
+      rB = norm(phi - delta);
+    return Math.abs(rA - mid) <= Math.abs(rB - mid) ? rA : rB;
+  };
+  const points: { x: number; y: number }[] = [];
+  for (let i = 0; i < M; i++) {
+    const prev = (i - 1 + M) % M;
+    const kPrev = winners[prev]!,
+      kCur = winners[i]!;
+    if (kCur !== kPrev) {
+      const a0 = (prev * TAU) / M;
+      const a1 = i === 0 ? TAU : (i * TAU) / M;
+      const tSplit = splitAngle(circles[kPrev]!, circles[kCur]!, a0, a1);
+      points.push(pt(circles[kPrev]!, tSplit));
+      points.push(pt(circles[kCur]!, tSplit));
+    }
+    points.push(pt(circles[kCur]!, (i * TAU) / M));
+  }
+  return { points, depth };
+}
+function tubePoints(
+  g: Extract<AttachmentGeometry, { kind: "tube" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+  motion?: AttachmentMotion,
+): { points: { x: number; y: number }[]; depth: number } {
+  if (
+    !Array.isArray(g.points) ||
+    g.points.length < 2 ||
+    g.points.some(
+      (s) => s.length !== 4 || !s.every(Number.isFinite) || s[3] <= 0,
+    )
+  )
+    throw new Error("Invalid tube geometry");
+  const src = g.points;
+  const catmull = (p0: number, p1: number, p2: number, p3: number, t: number) => {
+    const t2 = t * t,
+      t3 = t2 * t;
+    return (
+      0.5 *
+      (2 * p1 +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    );
+  };
+  const segSteps = src.length === 2 ? 12 : 10;
+  const sampled: AttachmentSphere[] = [];
+  for (let i = 0; i < src.length - 1; i++) {
+    const p0 = src[Math.max(0, i - 1)]!,
+      p1 = src[i]!,
+      p2 = src[i + 1]!,
+      p3 = src[Math.min(src.length - 1, i + 2)]!;
+    const start = i === 0 ? 0 : 1;
+    for (let j = start; j <= segSteps; j++) {
+      const t = j / segSteps;
+      if (src.length === 2) {
+        sampled.push([
+          p1[0] + (p2[0] - p1[0]) * t,
+          p1[1] + (p2[1] - p1[1]) * t,
+          p1[2] + (p2[2] - p1[2]) * t,
+          p1[3] + (p2[3] - p1[3]) * t,
+        ]);
+      } else {
+        sampled.push([
+          catmull(p0[0], p1[0], p2[0], p3[0], t),
+          catmull(p0[1], p1[1], p2[1], p3[1], t),
+          catmull(p0[2], p1[2], p2[2], p3[2], t),
+          Math.max(0.002, catmull(p0[3], p1[3], p2[3], p3[3], t)),
+        ]);
+      }
+    }
+  }
+  const rScale = unitScale(ctx, member) * scale;
+  const raw = sampled.map(([x, y, z, r]) => {
+    const a = animate([x, y, z], motion, ctx, member);
+    const p = ctx.project([a[0] * scale, a[1] * scale, a[2] * scale], member);
+    return { x: p.x, y: p.y, r: r * rScale, depth: p.depth };
+  });
+  const depth = raw.reduce((s, c) => s + c.depth, 0) / raw.length;
+  const circles: { x: number; y: number; r: number }[] = [];
+  for (const c of raw) {
+    let swallowed = false;
+    while (circles.length > 0) {
+      const prev = circles[circles.length - 1]!;
+      const d = Math.hypot(c.x - prev.x, c.y - prev.y);
+      if (d + c.r <= prev.r + 1e-4) {
+        swallowed = true;
+        break;
+      }
+      if (d + prev.r <= c.r + 1e-4) {
+        circles.pop();
+        continue;
+      }
+      break;
+    }
+    if (!swallowed) circles.push({ x: c.x, y: c.y, r: c.r });
+  }
+  const pt = (c: { x: number; y: number; r: number }, t: number) => ({
+    x: c.x + c.r * Math.cos(t),
+    y: c.y + c.r * Math.sin(t),
+  });
+  if (circles.length <= 1) {
+    const c = circles[0] ?? raw[0]!;
+    return {
+      points: Array.from({ length: 48 }, (_, i) =>
+        pt(c, (i * Math.PI * 2) / 48),
+      ),
+      depth,
+    };
+  }
+  const wrapPi = (a: number) => {
+    let r = (a + Math.PI) % (Math.PI * 2);
+    if (r < 0) r += Math.PI * 2;
+    return r - Math.PI;
+  };
+  const arcCW = (
+    c: { x: number; y: number; r: number },
+    a0: number,
+    a1: number,
+    steps: number,
+  ) => {
+    let diff = a1 - a0;
+    while (diff > 0) diff -= Math.PI * 2;
+    while (diff <= -Math.PI * 2) diff += Math.PI * 2;
+    return Array.from({ length: steps + 1 }, (_, i) =>
+      pt(c, a0 + (diff * i) / steps),
+    );
+  };
+  const segs = Array.from({ length: circles.length - 1 }, (_, i) => {
+    const c0 = circles[i]!,
+      c1 = circles[i + 1]!;
+    const dx = c1.x - c0.x,
+      dy = c1.y - c0.y,
+      D = Math.max(1e-6, Math.hypot(dx, dy));
+    const phi = Math.atan2(dy, dx);
+    const alpha = Math.acos(Math.max(-1, Math.min(1, (c0.r - c1.r) / D)));
+    return { c0, c1, aL: phi + alpha, aR: phi - alpha };
+  });
+  const out: { x: number; y: number }[] = [];
+  // Left side forward
+  out.push(pt(segs[0]!.c0, segs[0]!.aL));
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    out.push(pt(s.c1, s.aL));
+    if (i < segs.length - 1) {
+      const next = segs[i + 1]!;
+      const d = wrapPi(next.aL - s.aL);
+      if (d < -0.05) {
+        const steps = Math.max(2, Math.ceil(Math.abs(d) / 0.18));
+        out.push(...arcCW(s.c1, s.aL, next.aL, steps).slice(1));
+      } else {
+        const pA = pt(s.c1, s.aL),
+          pB = pt(s.c1, next.aL);
+        out[out.length - 1] = { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 };
+      }
+    }
+  }
+  // End cap (CW from aL through phi to aR)
+  const last = segs[segs.length - 1]!;
+  out.push(...arcCW(last.c1, last.aL, last.aR, 16).slice(1));
+  // Right side backward
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const s = segs[i]!;
+    out.push(pt(s.c0, s.aR));
+    if (i > 0) {
+      const prev = segs[i - 1]!;
+      const d = wrapPi(prev.aR - s.aR);
+      if (d < -0.05) {
+        const steps = Math.max(2, Math.ceil(Math.abs(d) / 0.18));
+        out.push(...arcCW(s.c0, s.aR, prev.aR, steps).slice(1));
+      } else {
+        const pA = pt(s.c0, s.aR),
+          pB = pt(s.c0, prev.aR);
+        out[out.length - 1] = { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 };
+      }
+    }
+  }
+  // Start cap (CW from aR through phi+pi to aL)
+  const first = segs[0]!;
+  out.push(...arcCW(first.c0, first.aR, first.aL, 16).slice(1, -1));
+  return { points: out, depth };
+}
+function sculptPoints(
+  g: Extract<AttachmentGeometry, { kind: "sculpt" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+  motion?: AttachmentMotion,
+): { points: { x: number; y: number }[]; closed: boolean; depth: number; opacity: number } {
+  const src = g.sections;
+  const baseCap = g.baseCap ?? 1;
+  const tipCap = g.tipCap ?? 1;
+  const part = g.part ?? "silhouette";
+  const edgeRange = g.edgeRange ?? ([0.22, 0.96] as const);
+  const side = g.side ?? (member === "left" ? -1 : 1);
+  if (
+    !Array.isArray(src) ||
+    src.length < 2 ||
+    src.some(
+      (s) => s.length !== 5 || !s.every(Number.isFinite) || s[3] <= 0 || s[4] <= 0,
+    ) ||
+    !Number.isFinite(baseCap) ||
+    baseCap <= 0.15 ||
+    baseCap > 3 ||
+    !Number.isFinite(tipCap) ||
+    tipCap <= 0.15 ||
+    tipCap > 3 ||
+    (part !== "silhouette" && part !== "innerEdge" && part !== "outerEdge") ||
+    edgeRange.length !== 2 ||
+    !edgeRange.every(Number.isFinite) ||
+    edgeRange[0] < 0 ||
+    edgeRange[1] > 1 ||
+    edgeRange[0] >= edgeRange[1] ||
+    (side !== -1 && side !== 1)
+  )
+    throw new Error("Invalid sculpt geometry");
+  const catmull = (p0: number, p1: number, p2: number, p3: number, t: number) => {
+    const t2 = t * t,
+      t3 = t2 * t;
+    return (
+      0.5 *
+      (2 * p1 +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    );
+  };
+  const evalSec = (t: number): readonly [number, number, number, number, number] => {
+    const n = src.length - 1;
+    const f = Math.max(0, Math.min(1, t)) * n;
+    const i = Math.min(n - 1, Math.floor(f));
+    const u = f - i;
+    if (src.length === 2) {
+      const a = src[0]!,
+        b = src[1]!;
+      return [
+        a[0] + (b[0] - a[0]) * u,
+        a[1] + (b[1] - a[1]) * u,
+        a[2] + (b[2] - a[2]) * u,
+        Math.max(1e-4, a[3] + (b[3] - a[3]) * u),
+        Math.max(1e-4, a[4] + (b[4] - a[4]) * u),
+      ];
+    }
+    const p0 = src[Math.max(0, i - 1)]!,
+      p1 = src[i]!,
+      p2 = src[i + 1]!,
+      p3 = src[Math.min(n, i + 2)]!;
+    return [
+      catmull(p0[0], p1[0], p2[0], p3[0], u),
+      catmull(p0[1], p1[1], p2[1], p3[1], u),
+      catmull(p0[2], p1[2], p2[2], p3[2], u),
+      Math.max(1e-4, catmull(p0[3], p1[3], p2[3], p3[3], u)),
+      Math.max(1e-4, catmull(p0[4], p1[4], p2[4], p3[4], u)),
+    ];
+  };
+  const Nu = 36,
+    Nphi = 36;
+  const ts = Array.from({ length: Nu + 1 }, (_, i) => (1 - Math.cos((i * Math.PI) / Nu)) / 2);
+  const secs = ts.map((t) => evalSec(t));
+  const norm3 = (v: readonly [number, number, number]): [number, number, number] => {
+    const l = Math.hypot(v[0], v[1], v[2]);
+    return l > 1e-8 ? [v[0] / l, v[1] / l, v[2] / l] : [0, -1, 0];
+  };
+  const cross3 = (
+    a: readonly [number, number, number],
+    b: readonly [number, number, number],
+  ): [number, number, number] => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const T: [number, number, number][] = [];
+  for (let i = 0; i <= Nu; i++) {
+    const a = secs[Math.max(0, i - 1)]!,
+      b = secs[Math.min(Nu, i + 1)]!;
+    T.push(norm3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]));
+  }
+  const W: [number, number, number][] = [];
+  const U: [number, number, number][] = [];
+  for (let i = 0; i <= Nu; i++) {
+    const ti = T[i]!;
+    const ref: [number, number, number] = i === 0 ? [0, 0, 1] : W[i - 1]!;
+    const dot = ref[0] * ti[0] + ref[1] * ti[1] + ref[2] * ti[2];
+    let wx = ref[0] - dot * ti[0],
+      wy = ref[1] - dot * ti[1],
+      wz = ref[2] - dot * ti[2];
+    if (Math.hypot(wx, wy, wz) < 1e-5) {
+      const fb: [number, number, number] = Math.abs(ti[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+      const d2 = fb[0] * ti[0] + fb[1] * ti[1] + fb[2] * ti[2];
+      wx = fb[0] - d2 * ti[0];
+      wy = fb[1] - d2 * ti[1];
+      wz = fb[2] - d2 * ti[2];
+    }
+    const wi = norm3([wx, wy, wz]);
+    W.push(wi);
+    U.push(norm3(cross3(wi, ti)));
+  }
+  const projPt = (p: AttachmentPoint) => {
+    const a = animate(p, motion, ctx, member);
+    return ctx.project([a[0] * scale, a[1] * scale, a[2] * scale], member);
+  };
+  const Cproj = secs.map((s) => projPt([s[0], s[1], s[2]]));
+  const depth = Cproj.reduce((acc, p) => acc + p.depth, 0) / Cproj.length;
+  const grid: { x: number; y: number; depth: number }[][] = [];
+  for (let i = 0; i <= Nu; i++) {
+    const s = secs[i]!,
+      ui = U[i]!,
+      wi = W[i]!;
+    if (i === 0 || i === Nu) {
+      const cp = Cproj[i]!;
+      grid.push(Array.from({ length: Nphi }, () => cp));
+      continue;
+    }
+    const t = ts[i]!;
+    const pPow = baseCap * (1 - t) + tipCap * t;
+    const env = Math.pow(Math.sin((i * Math.PI) / Nu), pPow);
+    const rx = s[3] * env,
+      rz = s[4] * env;
+    const row: { x: number; y: number; depth: number }[] = [];
+    for (let j = 0; j < Nphi; j++) {
+      const phi = (j * Math.PI * 2) / Nphi;
+      const c = Math.cos(phi) * rx,
+        sn = Math.sin(phi) * rz;
+      row.push(
+        projPt([
+          s[0] + c * ui[0] + sn * wi[0],
+          s[1] + c * ui[1] + sn * wi[1],
+          s[2] + c * ui[2] + sn * wi[2],
+        ]),
+      );
+    }
+    grid.push(row);
+  }
+  const F: number[][] = Array.from({ length: Nu + 1 }, () => new Array(Nphi).fill(0));
+  let posDepth = 0,
+    posCount = 0,
+    negDepth = 0,
+    negCount = 0;
+  for (let i = 1; i < Nu; i++) {
+    const rowPrev = grid[i - 1]!,
+      rowCur = grid[i]!,
+      rowNext = grid[i + 1]!;
+    for (let j = 0; j < Nphi; j++) {
+      const jPrev = (j - 1 + Nphi) % Nphi,
+        jNext = (j + 1) % Nphi;
+      const dtx = rowNext[j]!.x - rowPrev[j]!.x,
+        dty = rowNext[j]!.y - rowPrev[j]!.y;
+      const dpx = rowCur[jNext]!.x - rowCur[jPrev]!.x,
+        dpy = rowCur[jNext]!.y - rowCur[jPrev]!.y;
+      const val = dpx * dty - dpy * dtx;
+      F[i]![j] = val;
+      if (val > 0) {
+        posDepth += rowCur[j]!.depth;
+        posCount++;
+      } else if (val < 0) {
+        negDepth += rowCur[j]!.depth;
+        negCount++;
+      }
+    }
+  }
+  if (posCount > 0 && negCount > 0 && posDepth / posCount < negDepth / negCount) {
+    for (let i = 1; i < Nu; i++)
+      for (let j = 0; j < Nphi; j++) F[i]![j] = -F[i]![j]!;
+  }
+  const rScale = unitScale(ctx, member) * scale;
+  const maxAbs = (row: number[]) =>
+    Math.max(1e-4, ...row.map((v) => Math.abs(v)));
+  const poleVal = (idxA: number, idxB: number, sign: number, scaleF: number) => {
+    const a = Cproj[idxA]!,
+      b = Cproj[idxB]!;
+    const dz = (b.depth - a.depth) * rScale;
+    const len = Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y, dz));
+    const v = (sign * dz * scaleF) / len;
+    return Math.abs(v) < 1e-5 ? 1e-5 : v;
+  };
+  const f0 = poleVal(0, 1, -1, maxAbs(F[1]!));
+  const f1 = poleVal(Nu - 1, Nu, 1, maxAbs(F[Nu - 1]!));
+  for (let j = 0; j < Nphi; j++) {
+    F[0]![j] = f0;
+    F[Nu]![j] = f1;
+  }
+  interface IsoVert {
+    x: number;
+    y: number;
+    t: number;
+  }
+  const verts = new Map<string, IsoVert>();
+  const nextEdge = new Map<string, string>();
+  const interpVert = (
+    key: string,
+    iA: number,
+    jA: number,
+    iB: number,
+    jB: number,
+  ): string => {
+    if (!verts.has(key)) {
+      const vA = F[iA]![jA]!,
+        vB = F[iB]![jB]!;
+      const denom = vA - vB;
+      const frac = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, vA / denom)) : 0.5;
+      const pA = grid[iA]![jA]!,
+        pB = grid[iB]![jB]!;
+      verts.set(key, {
+        x: pA.x + (pB.x - pA.x) * frac,
+        y: pA.y + (pB.y - pA.y) * frac,
+        t: ts[iA]! + (ts[iB]! - ts[iA]!) * frac,
+      });
+    }
+    return key;
+  };
+  for (let i = 0; i < Nu; i++) {
+    for (let j = 0; j < Nphi; j++) {
+      const j1 = (j + 1) % Nphi;
+      const v0 = F[i]![j]!,
+        v1 = F[i + 1]![j]!,
+        v2 = F[i + 1]![j1]!,
+        v3 = F[i]![j1]!;
+      const b0 = v0 >= 0 ? 1 : 0,
+        b1 = v1 >= 0 ? 1 : 0,
+        b2 = v2 >= 0 ? 1 : 0,
+        b3 = v3 >= 0 ? 1 : 0;
+      const mask = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
+      if (mask === 0 || mask === 15) continue;
+      const eKey = (e: number) => {
+        if (e === 0) return interpVert(`H:${i}:${j}`, i, j, i + 1, j);
+        if (e === 1) return interpVert(`V:${i + 1}:${j}`, i + 1, j, i + 1, j1);
+        if (e === 2) return interpVert(`H:${i}:${j1}`, i + 1, j1, i, j1);
+        return interpVert(`V:${i}:${j}`, i, j1, i, j);
+      };
+      if (mask === 5 || mask === 10) {
+        const avg = (v0 + v1 + v2 + v3) * 0.25;
+        if (mask === 5) {
+          if (avg >= 0) {
+            nextEdge.set(eKey(0), eKey(1));
+            nextEdge.set(eKey(2), eKey(3));
+          } else {
+            nextEdge.set(eKey(0), eKey(3));
+            nextEdge.set(eKey(2), eKey(1));
+          }
+        } else {
+          if (avg >= 0) {
+            nextEdge.set(eKey(1), eKey(2));
+            nextEdge.set(eKey(3), eKey(0));
+          } else {
+            nextEdge.set(eKey(1), eKey(0));
+            nextEdge.set(eKey(3), eKey(2));
+          }
+        }
+        continue;
+      }
+      const bits = [b0, b1, b2, b3];
+      let entry = -1,
+        exit = -1;
+      for (let e = 0; e < 4; e++) {
+        const a = bits[e]!,
+          b = bits[(e + 1) & 3]!;
+        if (a === 1 && b === 0) entry = e;
+        else if (a === 0 && b === 1) exit = e;
+      }
+      if (entry >= 0 && exit >= 0) nextEdge.set(eKey(entry), eKey(exit));
+    }
+  }
+  const visited = new Set<string>();
+  const loops: IsoVert[][] = [];
+  for (const start of nextEdge.keys()) {
+    if (visited.has(start)) continue;
+    const loop: IsoVert[] = [];
+    let cur: string | undefined = start;
+    while (cur && !visited.has(cur)) {
+      visited.add(cur);
+      const v = verts.get(cur);
+      if (v) loop.push(v);
+      cur = nextEdge.get(cur);
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  if (!loops.length) {
+    const c = Cproj[Math.floor(Nu / 2)]!;
+    return { points: [c, c, c], closed: true, depth, opacity: 0 };
+  }
+  const loopArea = (loop: IsoVert[]) => {
+    let area = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i]!,
+        b = loop[(i + 1) % loop.length]!;
+      area += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(area) * 0.5;
+  };
+  let best = loops[0]!,
+    bestArea = loopArea(best);
+  for (let i = 1; i < loops.length; i++) {
+    const a = loopArea(loops[i]!);
+    if (a > bestArea) {
+      bestArea = a;
+      best = loops[i]!;
+    }
+  }
+  const cleaned: IsoVert[] = [];
+  for (const v of best) {
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || Math.hypot(v.x - prev.x, v.y - prev.y) > 0.08) cleaned.push(v);
+  }
+  if (
+    cleaned.length > 2 &&
+    Math.hypot(
+      cleaned[0]!.x - cleaned[cleaned.length - 1]!.x,
+      cleaned[0]!.y - cleaned[cleaned.length - 1]!.y,
+    ) <= 0.08
+  )
+    cleaned.pop();
+  // Curvature-preserving Taubin smoothing removes any single-cell pole step without shrinking volume.
+  if (cleaned.length >= 6) {
+    const smoothPass = (pts: IsoVert[], k: number): IsoVert[] =>
+      pts.map((p, idx) => {
+        const a = pts[(idx - 1 + pts.length) % pts.length]!,
+          b = pts[(idx + 1) % pts.length]!;
+        return {
+          x: p.x + k * (0.5 * (a.x + b.x) - p.x),
+          y: p.y + k * (0.5 * (a.y + b.y) - p.y),
+          t: p.t,
+        };
+      });
+    let smoothed = cleaned;
+    for (let iter = 0; iter < 3; iter++) {
+      smoothed = smoothPass(smoothed, 0.36);
+      smoothed = smoothPass(smoothed, -0.35);
+    }
+    for (let i = 0; i < cleaned.length; i++) cleaned[i] = smoothed[i]!;
+  }
+  if (part === "silhouette") {
+    return {
+      points: cleaned.map((v) => ({ x: v.x, y: v.y })),
+      closed: true,
+      depth,
+      opacity: cleaned.length >= 3 ? 1 : 0,
+    };
+  }
+  const o = ctx.project([0, 0, 0], member),
+    r = ctx.project([1, 0, 0], member);
+  const ux = r.x - o.x,
+    uy = r.y - o.y;
+  const spineAt = (t: number) => {
+    const theta = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * t)));
+    const f = (theta / Math.PI) * Nu;
+    const i = Math.min(Nu - 1, Math.floor(f));
+    const u = f - i;
+    const a = Cproj[i]!,
+      b = Cproj[i + 1]!;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  };
+  const [tMin, tMax] = edgeRange;
+  const flags = cleaned.map((v) => {
+    if (v.t < tMin || v.t > tMax) return false;
+    const c = spineAt(v.t);
+    const outDot = ((v.x - c.x) * ux + (v.y - c.y) * uy) * side;
+    return part === "innerEdge" ? outDot <= 0 : outDot >= 0;
+  });
+  const n = cleaned.length;
+  let bestRun: IsoVert[] = [];
+  if (flags.every(Boolean)) {
+    bestRun = cleaned;
+  } else {
+    let startIdx = flags.findIndex((f) => !f);
+    if (startIdx < 0) startIdx = 0;
+    let curRun: IsoVert[] = [];
+    for (let k = 0; k < n; k++) {
+      const idx = (startIdx + k) % n;
+      if (flags[idx]) curRun.push(cleaned[idx]!);
+      else {
+        if (curRun.length > bestRun.length) bestRun = curRun;
+        curRun = [];
+      }
+    }
+    if (curRun.length > bestRun.length) bestRun = curRun;
+  }
+  if (bestRun.length < 2) {
+    const c = Cproj[Math.floor(Nu / 2)]!;
+    return { points: [c, c], closed: false, depth, opacity: 0 };
+  }
+  return {
+    points: bestRun.map((v) => ({ x: v.x, y: v.y })),
+    closed: false,
+    depth,
+    opacity: 1,
+  };
+}
+function xzEllipseArc(
+  g: Extract<AttachmentGeometry, { kind: "ellipse" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+): { x: number; y: number }[] {
+  const tx = g.tiltX ?? 0,
+    tz = g.tiltZ ?? 0,
+    oz = g.z ?? 0;
+  if (
+    !Number.isFinite(g.cx) ||
+    !Number.isFinite(g.cy) ||
+    !Number.isFinite(g.rx) ||
+    !Number.isFinite(g.ry) ||
+    g.rx <= 0 ||
+    g.ry <= 0 ||
+    !Number.isFinite(oz) ||
+    !Number.isFinite(tx) ||
+    !Number.isFinite(tz)
+  )
+    throw new Error("Invalid ellipse arc geometry");
+  const cx = Math.cos(tx),
+    sx = Math.sin(tx),
+    cz = Math.cos(tz),
+    sz = Math.sin(tz);
+  const U: AttachmentPoint = [cz, cx * sz, -sx * sz];
+  const V: AttachmentPoint = [-sz, cx * cz, -sx * cz];
+  const W: AttachmentPoint = [0, sx, cx];
+  const base = ctx.project([g.cx * scale, g.cy * scale, oz * scale], member);
+  const delta = (v: AttachmentPoint) => {
+    const p = ctx.project(
+      [(g.cx + v[0]) * scale, (g.cy + v[1]) * scale, (oz + v[2]) * scale],
+      member,
+    );
+    return { x: p.x - base.x, y: p.y - base.y, depth: p.depth - base.depth };
+  };
+  const pU = delta(U),
+    pV = delta(V),
+    pW = delta(W);
+  const axLen = Math.hypot(pV.x, pV.y);
+  const upUnit =
+    axLen > 1e-6 ? { x: -pV.x / axLen, y: -pV.y / axLen } : { x: 0, y: -1 };
+  const perp = { x: -upUnit.y, y: upUnit.x };
+  const dotU = g.rx * (pU.x * perp.x + pU.y * perp.y);
+  const dotW = g.ry * (pW.x * perp.x + pW.y * perp.y);
+  const tRight = Math.atan2(dotW, dotU);
+  const depthAt = (t: number) =>
+    g.rx * Math.cos(t) * pU.depth + g.ry * Math.sin(t) * pW.depth;
+  const frontSign =
+    depthAt(tRight + Math.PI / 2) >= depthAt(tRight - Math.PI / 2) ? 1 : -1;
+  const dir = g.arc === "front" ? frontSign : -frontSign;
+  const steps = 32;
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = tRight + dir * (i / steps) * Math.PI;
+    const c = Math.cos(t) * g.rx,
+      s = Math.sin(t) * g.ry;
+    return {
+      x: base.x + c * pU.x + s * pW.x,
+      y: base.y + c * pU.y + s * pW.y,
+    };
+  });
+}
+function resolveNodeSlot(
+  n: AttachmentNode,
+  anchorDepth: number,
+  ctx: AttachmentContext,
+): string | undefined {
+  const hasBehind = !ctx.slots || ctx.slots.includes("head.behind");
+  if (n.slot !== undefined) {
+    if (n.slot === "head.behind" && !hasBehind) return undefined;
+    return n.slot;
+  }
+  if (n.behindDepth !== undefined && anchorDepth < n.behindDepth && hasBehind)
+    return "head.behind";
+  return undefined;
+}
+function depthOpacity(
+  anchorDepth: number,
+  fadeDepth?: readonly [number, number],
+): number {
+  if (!fadeDepth) return 1;
+  const [d0, d1] = fadeDepth;
+  const t = (anchorDepth - d0) / (d1 - d0);
+  return Math.max(0, Math.min(1, t));
+}
+function cylinderPoints(
+  g: Extract<AttachmentGeometry, { kind: "cylinder" }>,
+  ctx: AttachmentContext,
+  scale: number,
+  member?: string,
+): { points: { x: number; y: number }[]; closed: boolean; opacity: number } {
+  const offset = g.offset ?? [0, 0, 0];
+  const dr = g.depthRatio ?? 1;
+  const tx = g.tiltX ?? 0;
+  const tz = g.tiltZ ?? 0;
+  const dome = g.dome ?? 0;
+  const round = g.round ?? 0;
+  const part = g.part ?? "silhouette";
+  if (
+    offset.length !== 3 ||
+    !offset.every(Number.isFinite) ||
+    !Number.isFinite(g.rBottom) ||
+    !Number.isFinite(g.rTop) ||
+    !Number.isFinite(g.yBottom) ||
+    !Number.isFinite(g.yTop) ||
+    g.rBottom <= 0 ||
+    g.rTop <= 0 ||
+    !Number.isFinite(dr) ||
+    dr <= 0 ||
+    !Number.isFinite(tx) ||
+    !Number.isFinite(tz) ||
+    !Number.isFinite(dome) ||
+    dome < 0 ||
+    !Number.isFinite(round) ||
+    round < 0 ||
+    round > 0.5 ||
+    (g.bulge !== undefined && (!Number.isFinite(g.bulge) || g.bulge <= 0)) ||
+    (g.wave !== undefined &&
+      (g.wave.length !== 2 || !g.wave.every(Number.isFinite) || g.wave[0] < 1)) ||
+    ![
+      "silhouette",
+      "frontBand",
+      "backWall",
+      "frontWall",
+      "topRim",
+      "frontRim",
+      "backRim",
+    ].includes(part) ||
+    (g.yBottom === g.yTop && dome === 0 && part !== "topRim" && part !== "frontRim" && part !== "backRim")
+  )
+    throw new Error("Invalid cylinder geometry");
+  const cx = Math.cos(tx),
+    sx = Math.sin(tx),
+    cz = Math.cos(tz),
+    sz = Math.sin(tz);
+  const U: AttachmentPoint = [cz, cx * sz, -sx * sz];
+  const V: AttachmentPoint = [-sz, cx * cz, -sx * cz];
+  const W: AttachmentPoint = [0, sx, cx];
+  const [ox, oy, oz] = offset;
+  const base = ctx.project([ox * scale, oy * scale, oz * scale], member);
+  const delta = (v: AttachmentPoint) => {
+    const p = ctx.project(
+      [(ox + v[0]) * scale, (oy + v[1]) * scale, (oz + v[2]) * scale],
+      member,
+    );
+    return { x: p.x - base.x, y: p.y - base.y, depth: p.depth - base.depth };
+  };
+  const pU = delta(U),
+    pV = delta(V),
+    pW = delta(W);
+  const upSign = g.yTop <= g.yBottom ? -1 : 1;
+  const dy = g.yTop - g.yBottom;
+  const axisUp = {
+    x: (dy || upSign) * pV.x,
+    y: (dy || upSign) * pV.y,
+  };
+  const axLen = Math.hypot(axisUp.x, axisUp.y);
+  const upUnit =
+    axLen > 1e-6
+      ? { x: axisUp.x / axLen, y: axisUp.y / axLen }
+      : { x: 0, y: -1 };
+  const perp = { x: -upUnit.y, y: upUnit.x };
+  const dotU = pU.x * perp.x + pU.y * perp.y;
+  const dotW = pW.x * perp.x + pW.y * perp.y;
+  const tRight = Math.atan2(dr * dotW, dotU);
+  const depthAt = (t: number) =>
+    Math.cos(t) * pU.depth + dr * Math.sin(t) * pW.depth;
+  const frontSign =
+    depthAt(tRight + Math.PI / 2) >= depthAt(tRight - Math.PI / 2) ? 1 : -1;
+  const ringPt = (r: number, y: number, theta: number) => {
+    const c = Math.cos(theta),
+      s = Math.sin(theta) * dr;
+    return {
+      x: base.x + r * (c * pU.x + s * pW.x) + y * pV.x,
+      y: base.y + r * (c * pU.y + s * pW.y) + y * pV.y,
+    };
+  };
+  const waveOffset = (theta: number) =>
+    g.wave ? upSign * g.wave[1] * Math.cos(g.wave[0] * (theta - Math.PI / 2)) : 0;
+  const sampleArc = (
+    r: number,
+    y: number,
+    rightToLeft: boolean,
+    which: "front" | "back",
+    useWave: boolean,
+    steps = 32,
+  ) => {
+    const dir = which === "front" ? frontSign : -frontSign;
+    return Array.from({ length: steps + 1 }, (_, i) => {
+      const f = rightToLeft ? i / steps : 1 - i / steps;
+      const t = tRight + dir * f * Math.PI;
+      return ringPt(r, useWave ? y + waveOffset(t) : y, t);
+    });
+  };
+  if (part === "topRim") {
+    const steps = g.wave ? 48 : 36;
+    const topDot = upSign * pV.depth;
+    const opacity = Math.max(0, Math.min(1, (topDot - 0.02) / 0.14));
+    const points = Array.from({ length: steps }, (_, i) => {
+      const t = (i * Math.PI * 2) / steps;
+      return ringPt(g.rTop, g.wave ? g.yTop + waveOffset(t) : g.yTop, t);
+    });
+    return { points, closed: true, opacity };
+  }
+  if (part === "frontRim") {
+    return {
+      points: sampleArc(g.rBottom, g.yBottom, false, "front", false, 32),
+      closed: false,
+      opacity: 1,
+    };
+  }
+  if (part === "backRim") {
+    return {
+      points: sampleArc(g.rBottom, g.yBottom, false, "back", false, 32),
+      closed: false,
+      opacity: 1,
+    };
+  }
+  if (part === "frontBand" || part === "frontWall") {
+    const topSteps = g.wave ? 48 : 32;
+    return {
+      points: [
+        ...sampleArc(g.rBottom, g.yBottom, false, "front", false, 32),
+        ...sampleArc(g.rTop, g.yTop, true, "front", Boolean(g.wave), topSteps),
+      ],
+      closed: true,
+      opacity: 1,
+    };
+  }
+  if (part === "backWall") {
+    const topSteps = g.wave ? 48 : 32;
+    return {
+      points: [
+        ...sampleArc(g.rBottom, g.yBottom, false, "back", false, 32),
+        ...sampleArc(g.rTop, g.yTop, true, "back", Boolean(g.wave), topSteps),
+      ],
+      closed: true,
+      opacity: 1,
+    };
+  }
+  const midFront = tRight + frontSign * (Math.PI / 2);
+  const frontRingX =
+    Math.cos(midFront) * pU.x + dr * Math.sin(midFront) * pW.x;
+  const frontRingY =
+    Math.cos(midFront) * pU.y + dr * Math.sin(midFront) * pW.y;
+  const frontBowsUp = frontRingX * upUnit.x + frontRingY * upUnit.y > 0;
+  const outerTop = frontBowsUp ? "front" : "back";
+  const outerBottom = frontBowsUp ? "back" : "front";
+  const bottomArc = sampleArc(g.rBottom, g.yBottom, false, outerBottom, false, 32);
+  if (dome > 0) {
+    const pL = bottomArc[0]!,
+      pR = bottomArc[bottomArc.length - 1]!;
+    const mx = (pL.x + pR.x) / 2,
+      my = (pL.y + pR.y) / 2;
+    const ux = (pR.x - pL.x) / (2 * g.rBottom),
+      uy = (pR.y - pL.y) / (2 * g.rBottom);
+    const sideScreen = Math.abs(dy) > 1e-6 ? axLen : 0;
+    const rMid = g.bulge ?? g.rTop;
+    const pUUp = pU.x * upUnit.x + pU.y * upUnit.y;
+    const pVUp = pV.x * upUnit.x + pV.y * upUnit.y;
+    const pWUp = pW.x * upUnit.x + pW.y * upUnit.y;
+    const domeScreen = Math.hypot(
+      rMid * pUUp,
+      dome * pVUp,
+      rMid * dr * pWUp,
+    );
+    const toScreen = (r: number, h: number) => ({
+      x: mx + r * ux + h * upUnit.x,
+      y: my + r * uy + h * upUnit.y,
+    });
+    const bezier = (
+      p0: readonly [number, number],
+      p1: readonly [number, number],
+      p2: readonly [number, number],
+      p3: readonly [number, number],
+      steps = 12,
+    ) =>
+      Array.from({ length: steps }, (_, i) => {
+        const t = (i + 1) / steps,
+          u = 1 - t;
+        return toScreen(
+          u ** 3 * p0[0] +
+            3 * u * u * t * p1[0] +
+            3 * u * t * t * p2[0] +
+            t ** 3 * p3[0],
+          u ** 3 * p0[1] +
+            3 * u * u * t * p1[1] +
+            3 * u * t * t * p2[1] +
+            t ** 3 * p3[1],
+        );
+      });
+    const topH = sideScreen + domeScreen;
+    return {
+      points: [
+        ...bottomArc,
+        ...bezier(
+          [g.rBottom, 0],
+          [g.rBottom + (rMid - g.rBottom) * 0.85, sideScreen * 0.14],
+          [rMid, sideScreen * 0.55],
+          [rMid, sideScreen],
+        ),
+        ...bezier(
+          [rMid, sideScreen],
+          [rMid, sideScreen + domeScreen * 0.62],
+          [rMid * 0.48, topH],
+          [0, topH],
+        ),
+        ...bezier(
+          [0, topH],
+          [-rMid * 0.48, topH],
+          [-rMid, sideScreen + domeScreen * 0.62],
+          [-rMid, sideScreen],
+        ),
+        ...bezier(
+          [-rMid, sideScreen],
+          [-rMid, sideScreen * 0.55],
+          [-(g.rBottom + (rMid - g.rBottom) * 0.85), sideScreen * 0.14],
+          [-g.rBottom, 0],
+        ),
+      ],
+      closed: true,
+      opacity: 1,
+    };
+  }
+  if (round > 0 && !g.wave) {
+    // Exact 2D support-function silhouette of the 3D filleted cylinder/frustum/disc.
+    // Every horizontal cross-section is an ellipse with radius r(u) and depth ratio dr,
+    // and the vertical profile is the Minkowski sum of the inner core frustum with a fillet disc of radius f.
+    const h = Math.abs(dy);
+    const f = Math.min(round * h, Math.min(g.rBottom, g.rTop) * 0.92);
+    const rB = g.rBottom - f;
+    const rT = g.rTop - f;
+    const yB = g.yBottom + upSign * f;
+    const yT = g.yTop - upSign * f;
+    const steps = 96;
+    const points: { x: number; y: number }[] = [];
+    for (let i = 0; i < steps; i++) {
+      const alpha = (i * Math.PI * 2) / steps;
+      const dx = Math.cos(alpha),
+        dyScreen = Math.sin(alpha);
+      const A = pU.x * dx + pU.y * dyScreen;
+      const B = dr * (pW.x * dx + pW.y * dyScreen);
+      const a = Math.hypot(A, B);
+      const b = pV.x * dx + pV.y * dyScreen;
+      const m = Math.hypot(a, b);
+      const useTop = a * rT + b * yT > a * rB + b * yB;
+      const rCore = useTop ? rT : rB;
+      const yCore = useTop ? yT : yB;
+      const r = rCore + (m > 1e-9 ? (f * a) / m : 0);
+      const y = yCore + (m > 1e-9 ? (f * b) / m : 0);
+      if (a <= 1e-9) continue;
+      const c = A / a;
+      const s = (B / a) * dr;
+      const pt = {
+        x: base.x + r * (c * pU.x + s * pW.x) + y * pV.x,
+        y: base.y + r * (c * pU.y + s * pW.y) + y * pV.y,
+      };
+      const prev = points[points.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 1e-4)
+        points.push(pt);
+    }
+    return { points, closed: true, opacity: 1 };
+  }
+  return {
+    points: [
+      ...bottomArc,
+      ...sampleArc(
+        g.rTop,
+        g.yTop,
+        true,
+        outerTop,
+        Boolean(g.wave),
+        g.wave ? 48 : 32,
+      ),
+    ],
+    closed: true,
+    opacity: 1,
+  };
+}
 /** All geometry projection, surface binding, sway and mesh ordering live here. */
 export function renderAttachmentScene(
   scene: AttachmentScene,
   ctx: AttachmentContext,
   scale = 1,
-): Shape[] {
+  lift = 0,
+): (Shape & { slot?: string })[] {
   if (
     scene.version !== 1 ||
     !Array.isArray(scene.nodes) ||
     !Number.isFinite(scale) ||
-    scale <= 0
+    scale <= 0 ||
+    !Number.isFinite(lift)
   )
     throw new Error("Invalid attachment scene");
+  if (lift !== 0) {
+    const base = ctx;
+    ctx = {
+      ...base,
+      project: (point, member) =>
+        base.project([point[0], point[1] - lift, point[2]], member),
+      surface: (point, member) =>
+        base.surface([point[0], point[1] - lift], member),
+    };
+  }
+  const palette = ctx.palette ?? defaultPalette;
   const ids = new Set<string>(),
-    out: Shape[] = [];
+    out: (Shape & { slot?: string })[] = [];
   for (const node of scene.nodes as AttachmentScene["nodes"]) {
     if (!node.id || ids.has(node.id))
       throw new Error("Duplicate attachment scene node");
@@ -283,7 +1654,7 @@ export function renderAttachmentScene(
             throw new Error("Invalid mesh coordinates");
           return {
             id: i,
-            fill: f.fill,
+            fill: resolveColor(f.fill, palette),
             points: f.points.map(([x, y, z]) =>
               ctx.project([x * scale, y * scale, z * scale]),
             ),
@@ -318,41 +1689,251 @@ export function renderAttachmentScene(
     } else {
       const n = node as AttachmentNode;
       if (
-        n.attrs.opacity !== undefined &&
-        (!Number.isFinite(n.attrs.opacity) ||
-          n.attrs.opacity < 0 ||
-          n.attrs.opacity > 1)
-      )
-        throw new Error("Invalid scene opacity");
-      if (
         n.motion &&
-        (n.motion.kind !== "sway" ||
+        ((n.motion.kind !== "sway" && n.motion.kind !== "bounce") ||
           Object.values(n.motion).some(
             (v) => typeof v === "number" && !Number.isFinite(v),
-          ))
+          ) ||
+          (n.motion.kind === "bounce" &&
+            n.motion.squash !== undefined &&
+            Math.abs(n.motion.squash) > 0.45) ||
+          (n.motion.pivot !== undefined &&
+            (n.motion.pivot.length !== 2 ||
+              !n.motion.pivot.every(Number.isFinite))))
       )
         throw new Error("Invalid scene motion");
-      const local = geometryPoints(n.geometry);
       if (
-        local.length < 3 ||
+        (n.behindDepth !== undefined && !Number.isFinite(n.behindDepth)) ||
+        (n.slot !== undefined && (typeof n.slot !== "string" || !n.slot)) ||
+        (n.fadeDepth !== undefined &&
+          (n.fadeDepth.length !== 2 ||
+            !n.fadeDepth.every(Number.isFinite) ||
+            n.fadeDepth[0] === n.fadeDepth[1]))
+      )
+        throw new Error("Invalid attachment depth or slot options");
+      const strokeScale =
+        n.attrs["stroke-width"] !== undefined
+          ? unitScale(ctx, n.member) * scale
+          : 1;
+      const resolvedAttrs = resolveNodeAttrs(n.attrs, palette, strokeScale);
+      const memberDepth = n.member
+        ? ctx.project([0, 0, 0], n.member).depth
+        : undefined;
+      const pushNode = (
+        points: readonly { x: number; y: number }[],
+        closed: boolean,
+        anchorDepth: number,
+        extraOpacity = 1,
+      ) => {
+        const d = memberDepth ?? anchorDepth;
+        const slot = resolveNodeSlot(n, d, ctx);
+        const fade = depthOpacity(d, n.fadeDepth) * extraOpacity;
+        const baseOpacity =
+          typeof resolvedAttrs.opacity === "number" ? resolvedAttrs.opacity : 1;
+        const attrs =
+          fade < 1 || resolvedAttrs.opacity !== undefined
+            ? {
+                d: path(points, closed),
+                ...resolvedAttrs,
+                opacity: Number((baseOpacity * fade).toFixed(4)),
+              }
+            : { d: path(points, closed), ...resolvedAttrs };
+        out.push({
+          id: n.id,
+          kind: "path",
+          attrs,
+          ...(slot ? { slot } : {}),
+        });
+      };
+      if (n.geometry.kind === "bridge") {
+        const g = n.geometry;
+        if (
+          g.from.point.length !== 3 ||
+          !g.from.point.every(Number.isFinite) ||
+          g.to.point.length !== 3 ||
+          !g.to.point.every(Number.isFinite) ||
+          (g.arch !== undefined && !Number.isFinite(g.arch)) ||
+          (g.depth !== undefined && !Number.isFinite(g.depth))
+        )
+          throw new Error("Invalid bridge geometry");
+        const a = ctx.project(
+            [
+              g.from.point[0] * scale,
+              g.from.point[1] * scale,
+              g.from.point[2] * scale,
+            ],
+            g.from.member,
+          ),
+          b = ctx.project(
+            [
+              g.to.point[0] * scale,
+              g.to.point[1] * scale,
+              g.to.point[2] * scale,
+            ],
+            g.to.member,
+          );
+        const arch = g.arch ?? 0,
+          depth = g.depth ?? 0;
+        let points: { x: number; y: number }[];
+        if (arch || depth) {
+          const o = ctx.project([0, 0, 0]),
+            d = ctx.project([0, 1, 0]),
+            f = ctx.project([0, 0, 1]);
+          const cx =
+              (a.x + b.x) / 2 +
+              (d.x - o.x) * arch * scale +
+              (f.x - o.x) * depth * scale,
+            cy =
+              (a.y + b.y) / 2 +
+              (d.y - o.y) * arch * scale +
+              (f.y - o.y) * depth * scale;
+          points = Array.from({ length: 13 }, (_, i) => {
+            const t = i / 12,
+              u = 1 - t;
+            return {
+              x: u * u * a.x + 2 * u * t * cx + t * t * b.x,
+              y: u * u * a.y + 2 * u * t * cy + t * t * b.y,
+            };
+          });
+        } else points = [a, b];
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid bridge geometry");
+        pushNode(points, false, (a.depth + b.depth) / 2);
+        continue;
+      }
+      if (n.geometry.kind === "ellipsoid") {
+        const { points, depth } = ellipsoidPoints(
+          n.geometry,
+          ctx,
+          scale,
+          n.member,
+          n.motion,
+        );
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid ellipsoid geometry");
+        pushNode(points, true, depth);
+        continue;
+      }
+      if (n.geometry.kind === "sphereHull") {
+        const { points, depth } = sphereHullPoints(
+          n.geometry,
+          ctx,
+          scale,
+          n.member,
+          n.motion,
+        );
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid sphereHull geometry");
+        pushNode(points, true, depth);
+        continue;
+      }
+      if (n.geometry.kind === "tube") {
+        const { points, depth } = tubePoints(
+          n.geometry,
+          ctx,
+          scale,
+          n.member,
+          n.motion,
+        );
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid tube geometry");
+        pushNode(points, true, depth);
+        continue;
+      }
+      if (n.geometry.kind === "sculpt") {
+        const { points, closed, depth, opacity } = sculptPoints(
+          n.geometry,
+          ctx,
+          scale,
+          n.member,
+          n.motion,
+        );
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid sculpt geometry");
+        pushNode(points, closed, depth, opacity);
+        continue;
+      }
+      if (n.geometry.kind === "cylinder") {
+        const { points, closed, opacity } = cylinderPoints(
+          n.geometry,
+          ctx,
+          scale,
+          n.member,
+        );
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid cylinder geometry");
+        const off = n.geometry.offset ?? [0, 0, 0];
+        const anchorDepth = ctx.project(
+          [off[0] * scale, off[1] * scale, off[2] * scale],
+          n.member,
+        ).depth;
+        pushNode(points, closed, anchorDepth, opacity);
+        continue;
+      }
+      if (n.geometry.kind === "ellipse" && n.geometry.arc !== undefined) {
+        if (
+          n.geometry.plane !== "xz" ||
+          (n.geometry.arc !== "front" && n.geometry.arc !== "back")
+        )
+          throw new Error("Ellipse arc requires plane: xz and front or back");
+        const points = xzEllipseArc(n.geometry, ctx, scale, n.member);
+        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+          throw new Error("Invalid ellipse arc geometry");
+        const anchorDepth = ctx.project(
+          [
+            n.geometry.cx * scale,
+            n.geometry.cy * scale,
+            (n.geometry.z ?? 0) * scale,
+          ],
+          n.member,
+        ).depth;
+        pushNode(points, false, anchorDepth);
+        continue;
+      }
+      if (
+        (n.z !== undefined && !Number.isFinite(n.z)) ||
+        (n.curveZ !== undefined && !Number.isFinite(n.curveZ)) ||
+        (n.rotateY !== undefined && !Number.isFinite(n.rotateY))
+      )
+        throw new Error("Invalid attachment depth transform");
+      const { points: local, closed } = geometryPoints(n.geometry);
+      if (
+        local.length < (closed ? 3 : 2) ||
         local.some((p) => p.length !== 3 || !p.every(Number.isFinite))
       )
         throw new Error("Invalid attachment geometry");
-      const points = local
-        .map(([x,y,z]):AttachmentPoint=>{const m=n.localTransform;return m?[m[4]+x*m[0]+y*m[2],m[5]+x*m[1]+y*m[3],z]:[x,y,z]})
+      const projected = local
+        .map(([x, y, z]): AttachmentPoint => {
+          const m = n.localTransform;
+          let px = m ? m[4] + x * m[0] + y * m[2] : x;
+          const py = m ? m[5] + x * m[1] + y * m[3] : y;
+          let pz = z;
+          if (n.rotateY !== undefined) {
+            const c = Math.cos(n.rotateY),
+              s = Math.sin(n.rotateY);
+            [px, pz] = [px * c + pz * s, -px * s + pz * c];
+          }
+          if (n.curveZ !== undefined) pz += n.curveZ * px * px;
+          if (n.z !== undefined) pz += n.z;
+          return [px, py, pz];
+        })
         .map((p) => animate(p, n.motion, ctx, n.member))
         .map(([x, y, z]) =>
           n.surface
             ? ctx.surface([x * scale, y * scale], n.member)
             : ctx.project([x * scale, y * scale, z * scale], n.member),
         );
-      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+      if (projected.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
         throw new Error("Invalid attachment geometry");
-      out.push({
-        id: n.id,
-        kind: "path",
-        attrs: { d: path(points), ...n.attrs, "stroke-linejoin": "round" },
-      });
+      const anchorDepth = ctx.project(
+        [
+          (n.localTransform ? n.localTransform[4] : 0) * scale,
+          (n.localTransform ? n.localTransform[5] : 0) * scale,
+          (n.z ?? 0) * scale,
+        ],
+        n.member,
+      ).depth;
+      pushNode(projected, closed, anchorDepth);
     }
   }
   return out;
@@ -361,6 +1942,8 @@ export function renderAttachmentScene(
 export function defineAttachment(def: AttachmentDefinition): Attachment {
   if (def.scaleParameter && !def.parameters?.[def.scaleParameter])
     throw new Error("Unknown scene scale parameter");
+  if (def.liftParameter && !def.parameters?.[def.liftParameter])
+    throw new Error("Unknown scene lift parameter");
   return {
     id: def.id,
     mount: def.mount,
@@ -376,26 +1959,48 @@ export function defineAttachment(def: AttachmentDefinition): Attachment {
       const scale = def.scaleParameter
         ? (parameters[def.scaleParameter] ?? 1)
         : 1;
-      if (def.space !== "flat") return renderAttachmentScene(scene, ctx, scale);
+      const lift = def.liftParameter
+        ? (parameters[def.liftParameter] ?? 0)
+        : 0;
+      if (def.space !== "flat") return renderAttachmentScene(scene, ctx, scale, lift);
       if (scene.version !== 1) throw new Error("Invalid attachment scene");
+      const palette = ctx.palette ?? defaultPalette;
       return scene.nodes.map((node): Shape => {
-        if ("kind" in node || node.member || node.surface || node.motion || node.localTransform)
+        if (
+          "kind" in node ||
+          node.member ||
+          node.surface ||
+          node.motion ||
+          node.localTransform ||
+          node.z !== undefined ||
+          node.curveZ !== undefined ||
+          node.rotateY !== undefined ||
+          node.slot !== undefined ||
+          node.behindDepth !== undefined ||
+          node.fadeDepth !== undefined
+        )
           throw new Error(
             "Flat scenes do not support meshes, members, surfaces or motion",
           );
         if (
-          node.geometry.kind !== "path" &&
-          node.geometry.kind !== "ellipse" &&
-          node.geometry.kind !== "rect"
+          (node.geometry.kind !== "path" &&
+            node.geometry.kind !== "ellipse" &&
+            node.geometry.kind !== "rect") ||
+          (node.geometry.kind === "ellipse" &&
+            (node.geometry.plane === "xz" ||
+              node.geometry.tiltX !== undefined ||
+              node.geometry.tiltZ !== undefined ||
+              node.geometry.arc !== undefined))
         )
           throw new Error("Unsupported flat geometry");
         const { kind, ...geometry } = node.geometry;
+        const attrs = resolveNodeAttrs(node.attrs, palette, 1);
         return {
           id: node.id,
           kind,
-          attrs: { ...geometry, ...node.attrs },
-          ...(scale !== 1
-            ? { transform: [scale, 0, 0, scale, 0, 0] as const }
+          attrs: { ...geometry, ...attrs },
+          ...(scale !== 1 || lift !== 0
+            ? { transform: [scale, 0, 0, scale, 0, -lift] as const }
             : {}),
         };
       });

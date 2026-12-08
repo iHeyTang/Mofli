@@ -1,5 +1,5 @@
 {
-  "name": "Sage Hat",
+  "name": "Top Hat",
   "id": "hat",
   "mount": "head.crown",
   "slot": "head.overlay",
@@ -7,168 +7,115 @@
     "hoverHeight": {
       "min": 0.25,
       "max": 1,
-      "default": 0.45
+      "default": 0.59
     }
   },
   "scene": {
     "version": 1,
     "nodes": [
       {
-        "kind": "mesh",
-        "id": "surface-",
-        "cull": "negative",
-        "seamWidth": 0.24,
-        "faces": [
-          {
-            "kind": "lathe",
-            "offset": [
-              0,
-              -0.45,
-              0
-            ],
-            "depthRatio": 0.78,
-            "profile": [
-              [
-                0.01,
-                -0.39
-              ],
-              [
-                0.13,
-                -0.385
-              ],
-              [
-                0.25,
-                -0.36
-              ],
-              [
-                0.34,
-                -0.31
-              ],
-              [
-                0.385,
-                -0.235
-              ],
-              [
-                0.4,
-                -0.14
-              ],
-              [
-                0.395,
-                -0.075
-              ],
-              [
-                0.38,
-                -0.025
-              ]
-            ],
-            "colors": [
-              "#c6b8ff",
-              "#c6b8ff",
-              "#c6b8ff",
-              "#ab98ee",
-              "#ab98ee",
-              "#ab98ee",
-              "#fff1b8"
-            ]
-          },
-          {
-            "kind": "torus",
-            "offset": [
-              0,
-              -0.442,
-              0
-            ],
-            "radius": 0.49,
-            "tubeRadius": 0.075,
-            "tubeHeight": 0.045,
-            "depthRatio": 0.78,
-            "colors": [
-              "#927bdd",
-              "#927bdd",
-              "#927bdd",
-              "#927bdd",
-              "#927bdd",
-              "#927bdd",
-              "#dbd0ff",
-              "#dbd0ff",
-              "#dbd0ff",
-              "#dbd0ff",
-              "#dbd0ff",
-              "#dbd0ff"
-            ]
-          },
-          {
-            "kind": "disc",
-            "offset": [
-              0,
-              -0.432,
-              0
-            ],
-            "radius": 0.42,
-            "depthRatio": 0.78,
-            "fill": "#b8a5f5"
-          }
-        ]
+        "id": "brim-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.16, 0.08],
+          "rBottom": 0.435,
+          "rTop": 0.425,
+          "yBottom": 0.044,
+          "yTop": -0.014,
+          "depthRatio": 0.85,
+          "tiltX": 0.42,
+          "round": 0.46,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "crown-halo",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.16, 0.08],
+          "rBottom": 0.23,
+          "rTop": 0.275,
+          "yBottom": 0,
+          "yTop": -0.4,
+          "depthRatio": 0.85,
+          "tiltX": 0.42,
+          "round": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.048
+        }
+      },
+      {
+        "id": "brim",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.16, 0.08],
+          "rBottom": 0.435,
+          "rTop": 0.425,
+          "yBottom": 0.044,
+          "yTop": -0.014,
+          "depthRatio": 0.85,
+          "tiltX": 0.42,
+          "round": 0.46,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "crown",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.16, 0.08],
+          "rBottom": 0.23,
+          "rTop": 0.275,
+          "yBottom": 0,
+          "yTop": -0.4,
+          "depthRatio": 0.85,
+          "tiltX": 0.42,
+          "round": 0.14,
+          "part": "silhouette"
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "band",
+        "geometry": {
+          "kind": "cylinder",
+          "offset": [0, -0.16, 0.08],
+          "rBottom": 0.236,
+          "rTop": 0.244,
+          "yBottom": -0.046,
+          "yTop": -0.118,
+          "depthRatio": 0.85,
+          "tiltX": 0.42,
+          "part": "frontBand"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
       }
     ],
+    "variables": {
+      "y": { "op": "sub", "args": [0.29, { "parameter": "hoverHeight" }] }
+    },
     "channels": [
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          0,
-          "offset",
-          1
-        ],
-        "value": {
-          "op": "sub",
-          "args": [
-            0,
-            {
-              "parameter": "hoverHeight"
-            }
-          ]
-        }
-      },
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          1,
-          "offset",
-          1
-        ],
-        "value": {
-          "op": "sub",
-          "args": [
-            0.008,
-            {
-              "parameter": "hoverHeight"
-            }
-          ]
-        }
-      },
-      {
-        "path": [
-          "nodes",
-          0,
-          "faces",
-          2,
-          "offset",
-          1
-        ],
-        "value": {
-          "op": "sub",
-          "args": [
-            0.018,
-            {
-              "parameter": "hoverHeight"
-            }
-          ]
-        }
-      }
+      { "path": ["nodes", 0, "geometry", "offset", 1], "value": { "variable": "y" } },
+      { "path": ["nodes", 1, "geometry", "offset", 1], "value": { "variable": "y" } },
+      { "path": ["nodes", 2, "geometry", "offset", 1], "value": { "variable": "y" } },
+      { "path": ["nodes", 3, "geometry", "offset", 1], "value": { "variable": "y" } },
+      { "path": ["nodes", 4, "geometry", "offset", 1], "value": { "variable": "y" } }
     ]
   }
 }

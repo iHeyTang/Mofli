@@ -5,7 +5,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve, relative, dirname } from "node:path";
 import ts from "typescript";
 import { defineBloubSkin, bloubRig } from "@mofli/grove/rigs/bloub";
-import { defineMewSkin } from "@mofli/grove/rigs/mew";
 import { bloubPet } from "@mofli/grove/skins/bloub";
 
 const root = resolve("packages");
@@ -68,7 +67,13 @@ test("rig skin factories bind identity and validate parameters before packaging"
   );
   assert.throws(
     () =>
-      new PetEngine(bloubRig, defineMewSkin({ id: "cat", name: "Cat" })),
+      new PetEngine(bloubRig, {
+        version: 1,
+        id: "other",
+        name: "Other",
+        rig: "other-rig",
+        colors: { body: "#123456" },
+      }),
   );
   assert.ok(new PetEngine(bloubPet.rig, bloubPet.skin).sample(1).shapes.length);
 });

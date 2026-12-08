@@ -1,10 +1,9 @@
-import type { Scene3D } from "./scene3d.js";
 import { ClickTracker, type ClickReaction, type ClickHit, type HitArea } from './clicks.js';
 export type { ClickReaction, ClickHit, HitArea } from './clicks.js';
 export {defineResourcePack,collectResourcePacks,type ResourcePack} from './resource-pack.js';
 export type {SceneValue,SceneChannels} from './scene-values.js';
 export type {AttachmentSolid,AttachmentFace} from './attachment-solids.js';
-export {defineAttachment,renderAttachmentScene,attachmentSceneBuilder,type AttachmentDefinition,type AttachmentScene,type AttachmentNode,type AttachmentPoint,type AttachmentMotion,type AttachmentMesh,type AttachmentGeometry,type AttachmentSceneInput} from './attachment-scene.js';
+export {defineAttachment,renderAttachmentScene,attachmentSceneBuilder,type AttachmentDefinition,type AttachmentScene,type AttachmentNode,type AttachmentNodeAttrs,type AttachmentPoint,type AttachmentMotion,type AttachmentMesh,type AttachmentGeometry,type AttachmentSceneInput} from './attachment-scene.js';
 export {PetRegistry,type PetConfig} from "./pet-config.js";
 export {headMounts,headMountCapabilities,type HeadMountInput} from "./mount-space.js";
 export {composeAttachments,contourMounts,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type VolumeMount,type AttachmentContext} from "./attachments.js";
@@ -96,6 +95,7 @@ export interface Frame {
   hitArea?: HitArea;
   mounts?: import("./attachments.js").MountFrames;
   slots?: Record<string,number>;
+  palette?: { ink: string; paper: string };
   resources?: SvgResource[];
   viewBox?: { x: number; y: number; width: number; height: number };
   shapes: Shape[];
@@ -103,11 +103,6 @@ export interface Frame {
   bounds: { x: number; y: number; width: number; height: number };
 }
 export interface Rig {
-  /** Omitted on existing rigs: original 2D SVG. */
-  dimension?: "2d" | "3d";
-  /** Optional migration of saved configurations before validation. */
-  migrateConfig?(value: import("./pet-config.js").PetConfig): import("./pet-config.js").PetConfig;
-  sampleScene?(input: Parameters<Rig["sample"]>[0]): Scene3D;
   validateDesign?(value:unknown):unknown;
   mounts?: Record<string,{kind:"frame";version:1}>;
   id: string;
@@ -340,7 +335,6 @@ export class PetEngine {
   }
   private begin(time: number) {
     this.assertTime(time);
-    if (this.rig.dimension === "3d") { this.lastEventTime = time; return; }
     this.transition = { from: this.sample(time), at: time };
     this.lastEventTime = time;
   }
@@ -381,8 +375,6 @@ export class PetEngine {
     skin: unknown,
     options: EngineOptions = {},
   ) {
-    if (rig.dimension && !["2d", "3d"].includes(rig.dimension)) throw new Error("Unknown pet dimension");
-    if (rig.dimension === "3d" && !rig.sampleScene) throw new Error("3D rigs require sampleScene");
     this.duration = options.transitionDuration ?? 0.22;
     if (
       !Number.isFinite(this.duration) ||
@@ -555,11 +547,6 @@ export class PetEngine {
       prepared: this.prepared,
     };
   }
-  get dimension(): "2d" | "3d" { return this.rig.dimension ?? "2d"; }
-  sampleScene(time: number, reducedMotion = false): Scene3D {
-    if (this.rig.dimension !== "3d" || !this.rig.sampleScene) throw new Error("Pet does not define a 3D scene");
-    return this.rig.sampleScene(this.sampleInput(time, reducedMotion));
-  }
   sample(time: number, reducedMotion = false): Frame {
     const frame = this.rig.sample(this.sampleInput(time, reducedMotion));
     if (!reducedMotion && this.transition && this.duration > 0) {
@@ -599,5 +586,3 @@ export function defineSkin(rig: Rig, input: SkinInput): Skin {
   return skin;
 }
 export { PoseController } from "./pose.js";
-
-export {defineSpatialAttachment, composeSpatialAttachments} from "./spatial-attachments.js";

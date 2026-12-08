@@ -1,0 +1,147 @@
+{
+  "name": "Whiskers",
+  "id": "whiskers",
+  "mount": "head.cheeks",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "l-top-halo",
+        "member": "left",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.04 -0.04 Q -0.26 -0.08 -0.48 -0.05"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "l-bot-halo",
+        "member": "left",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.04 0.05 Q -0.26 0.06 -0.46 0.12"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "r-top-halo",
+        "member": "right",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.04 -0.04 Q 0.26 -0.08 0.48 -0.05"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "r-bot-halo",
+        "member": "right",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.04 0.05 Q 0.26 0.06 0.46 0.12"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "l-top",
+        "member": "left",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.04 -0.04 Q -0.26 -0.08 -0.48 -0.05"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "l-bot",
+        "member": "left",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.04 0.05 Q -0.26 0.06 -0.46 0.12"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "r-top",
+        "member": "right",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.04 -0.04 Q 0.26 -0.08 0.48 -0.05"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "r-bot",
+        "member": "right",
+        "z": 0.02,
+        "behindDepth": 0.02,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.04 0.05 Q 0.26 0.06 0.46 0.12"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      }
+    ]
+  }
+}

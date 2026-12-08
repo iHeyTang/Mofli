@@ -1,34 +1,133 @@
 {
-  "name": "Clay Bow",
+  "name": "Bow Tie",
   "id": "bow",
   "mount": "head.lower.front",
   "slot": "head.overlay",
-  "space": "flat",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
   "scene": {
     "version": 1,
     "nodes": [
       {
-        "id": "wings",
+        "id": "wing-left-halo",
         "geometry": {
-          "kind": "path",
-          "d": "M -.06 -.04 Q -.34 -.18 -.39 -.12 Q -.44 .04 -.36 .17 Q -.30 .24 -.06 .06 L .06 .06 Q .30 .24 .36 .17 Q .44 .04 .39 -.12 Q .34 -.18 .06 -.04 Z"
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.045, 0.14, 0.015, 0.042],
+            [-0.255, 0.088, -0.055, 0.076],
+            [-0.255, 0.192, -0.055, 0.076]
+          ]
         },
         "attrs": {
-          "fill": "#ff8fbd"
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.052
+        }
+      },
+      {
+        "id": "wing-right-halo",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.045, 0.14, 0.015, 0.042],
+            [0.255, 0.088, -0.055, 0.076],
+            [0.255, 0.192, -0.055, 0.076]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.052
+        }
+      },
+      {
+        "id": "wing-left",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [-0.045, 0.14, 0.015, 0.042],
+            [-0.255, 0.088, -0.055, 0.076],
+            [-0.255, 0.192, -0.055, 0.076]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "wing-right",
+        "geometry": {
+          "kind": "sphereHull",
+          "spheres": [
+            [0.045, 0.14, 0.015, 0.042],
+            [0.255, 0.088, -0.055, 0.076],
+            [0.255, 0.192, -0.055, 0.076]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "fold-left",
+        "z": 0.032,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.092 0.14 Q -0.158 0.128 -0.215 0.125"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "fold-right",
+        "z": 0.032,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.092 0.14 Q 0.158 0.128 0.215 0.125"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "knot-sep",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.14, 0.05],
+          "rx": 0.072,
+          "ry": 0.075,
+          "rz": 0.062
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.04
         }
       },
       {
         "id": "knot",
         "geometry": {
-          "kind": "rect",
-          "x": -0.085,
-          "y": -0.085,
-          "width": 0.17,
-          "height": 0.19,
-          "rx": 0.06
+          "kind": "ellipsoid",
+          "center": [0, 0.14, 0.05],
+          "rx": 0.072,
+          "ry": 0.075,
+          "rz": 0.062
         },
         "attrs": {
-          "fill": "#df5894"
+          "fill": "ink"
         }
       }
     ]

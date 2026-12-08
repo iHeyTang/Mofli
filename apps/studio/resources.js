@@ -1,9 +1,4 @@
 import { collectResourcePacks } from "@mofli/core";
-import {
-  spatialParts,
-  spatialRig,
-  spatialSkins,
-} from "@mofli/grove/rigs/spatial";
 import { grovePack } from "@mofli/grove";
 export function resourcesFor(project = {}) {
   const packs = project.packs ?? [];
@@ -23,13 +18,6 @@ export function resourcesFor(project = {}) {
       attachments: grovePack.attachments.filter(
         (p) => !partIds.has(p.attachment.id),
       ),
-    },
-    {
-      id: "mofli.spatial",
-      version: 1,
-      rigs: rigIds.has(spatialRig.id) ? [] : [spatialRig],
-      attachments: spatialParts.filter((p) => !partIds.has(p.attachment.id)),
-      skins: spatialSkins.filter((s) => !skinIds.has(s.id)),
     },
     ...packs,
   ]);

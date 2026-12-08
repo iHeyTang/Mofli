@@ -1,0 +1,267 @@
+{
+  "name": "Square Glasses",
+  "id": "square-glasses",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "temple-left-bg",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.215, -0.095, 0.05],
+            [-0.245, -0.095, 0.01],
+            [-0.255, -0.09, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right-bg",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.215, -0.095, 0.05],
+            [0.245, -0.095, 0.01],
+            [0.255, -0.09, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge-bg",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.215, -0.075, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.215, -0.075, 0.05]
+          },
+          "arch": -0.02,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "frame-left-bg",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "rect",
+          "x": -0.215,
+          "y": -0.165,
+          "width": 0.43,
+          "height": 0.33,
+          "rx": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072
+        }
+      },
+      {
+        "id": "frame-right-bg",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "rect",
+          "x": -0.215,
+          "y": -0.165,
+          "width": 0.43,
+          "height": 0.33,
+          "rx": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.072
+        }
+      },
+      {
+        "id": "brow-left-bg",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.165 -0.165 L 0.165 -0.165"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.096,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "brow-right-bg",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.165 -0.165 L 0.165 -0.165"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.096,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-left",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.215, -0.095, 0.05],
+            [-0.245, -0.095, 0.01],
+            [-0.255, -0.09, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.036,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.215, -0.095, 0.05],
+            [0.245, -0.095, 0.01],
+            [0.255, -0.09, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.036,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.215, -0.075, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.215, -0.075, 0.05]
+          },
+          "arch": -0.02,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.034,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "frame-left",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "rect",
+          "x": -0.215,
+          "y": -0.165,
+          "width": 0.43,
+          "height": 0.33,
+          "rx": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "frame-right",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "rect",
+          "x": -0.215,
+          "y": -0.165,
+          "width": 0.43,
+          "height": 0.33,
+          "rx": 0.08
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "brow-left",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.165 -0.165 L 0.165 -0.165"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "brow-right",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.165 -0.165 L 0.165 -0.165"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.056,
+          "stroke-linecap": "round"
+        }
+      }
+    ]
+  }
+}

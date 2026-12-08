@@ -1,0 +1,145 @@
+{
+  "name": "Floppy Ears",
+  "id": "floppy-ears",
+  "mount": "head.sides",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "left-body",
+        "member": "left",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 0.72,
+          "sections": [
+            [0.06, -0.01, 0.01, 0.14, 0.088],
+            [-0.12, 0.1, 0.06, 0.155, 0.092],
+            [-0.25, 0.3, 0.095, 0.185, 0.098],
+            [-0.31, 0.52, 0.09, 0.195, 0.095],
+            [-0.31, 0.67, 0.07, 0.155, 0.078]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [0.02, 0]
+        }
+      },
+      {
+        "id": "right-body",
+        "member": "right",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 0.72,
+          "sections": [
+            [-0.06, -0.01, 0.01, 0.14, 0.088],
+            [0.12, 0.1, 0.06, 0.155, 0.092],
+            [0.25, 0.3, 0.095, 0.185, 0.098],
+            [0.31, 0.52, 0.09, 0.195, 0.095],
+            [0.31, 0.67, 0.07, 0.155, 0.078]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [-0.02, 0]
+        }
+      },
+      {
+        "id": "left-inner-edge",
+        "member": "left",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 0.72,
+          "part": "innerEdge",
+          "edgeRange": [0.22, 0.92],
+          "sections": [
+            [0.06, -0.01, 0.01, 0.14, 0.088],
+            [-0.12, 0.1, 0.06, 0.155, 0.092],
+            [-0.25, 0.3, 0.095, 0.185, 0.098],
+            [-0.31, 0.52, 0.09, 0.195, 0.095],
+            [-0.31, 0.67, 0.07, 0.155, 0.078]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.024,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [0.02, 0]
+        }
+      },
+      {
+        "id": "right-inner-edge",
+        "member": "right",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.72,
+          "tipCap": 0.72,
+          "part": "innerEdge",
+          "edgeRange": [0.22, 0.92],
+          "sections": [
+            [-0.06, -0.01, 0.01, 0.14, 0.088],
+            [0.12, 0.1, 0.06, 0.155, 0.092],
+            [0.25, 0.3, 0.095, 0.185, 0.098],
+            [0.31, 0.52, 0.09, 0.195, 0.095],
+            [0.31, 0.67, 0.07, 0.155, 0.078]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.024,
+          "stroke-linecap": "round"
+        },
+        "motion": {
+          "kind": "bounce",
+          "amplitude": 0.022,
+          "frequency": 1.35,
+          "squash": 0,
+          "bend": 0.055,
+          "twitch": 0,
+          "pivot": [-0.02, 0]
+        }
+      }
+    ]
+  }
+}

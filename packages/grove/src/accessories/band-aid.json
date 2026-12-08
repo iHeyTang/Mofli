@@ -1,0 +1,149 @@
+{
+  "name": "Band-Aid",
+  "id": "band-aid",
+  "mount": "head.cheeks",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "plaster-bg",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": {
+          "kind": "rect",
+          "x": -0.17,
+          "y": -0.066,
+          "width": 0.34,
+          "height": 0.132,
+          "rx": 0.064
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.044
+        }
+      },
+      {
+        "id": "plaster",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": {
+          "kind": "rect",
+          "x": -0.17,
+          "y": -0.066,
+          "width": 0.34,
+          "height": 0.132,
+          "rx": 0.064
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "pad",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": {
+          "kind": "rect",
+          "x": -0.052,
+          "y": -0.046,
+          "width": 0.104,
+          "height": 0.092,
+          "rx": 0.014
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.015
+        }
+      },
+      {
+        "id": "dot-l1",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": -0.088, "cy": -0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-l2",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": -0.088, "cy": 0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-l3",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": -0.122, "cy": -0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-l4",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": -0.122, "cy": 0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-r1",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": 0.088, "cy": -0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-r2",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": 0.088, "cy": 0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-r3",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": 0.122, "cy": -0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      },
+      {
+        "id": "dot-r4",
+        "member": "right",
+        "surface": true,
+        "fadeDepth": [0.12, 0.36],
+        "localTransform": [0.95, -0.31, 0.31, 0.95, -0.04, 0],
+        "geometry": { "kind": "ellipse", "cx": 0.122, "cy": 0.022, "rx": 0.01, "ry": 0.01 },
+        "attrs": { "fill": "ink" }
+      }
+    ]
+  }
+}

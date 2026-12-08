@@ -1,0 +1,116 @@
+{
+  "name": "Pacifier",
+  "id": "pacifier",
+  "mount": "head.mouth",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "shield-bg",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.22 -0.01 C -0.22 -0.12 -0.105 -0.135 0 -0.11 C 0.105 -0.135 0.22 -0.12 0.22 -0.01 C 0.22 0.11 0.115 0.13 0 0.125 C -0.115 0.13 -0.22 0.11 -0.22 -0.01 Z"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.04
+        }
+      },
+      {
+        "id": "shield",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.22 -0.01 C -0.22 -0.12 -0.105 -0.135 0 -0.11 C 0.105 -0.135 0.22 -0.12 0.22 -0.01 C 0.22 0.11 0.115 0.13 0 0.125 C -0.115 0.13 -0.22 0.11 -0.22 -0.01 Z"
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      },
+      {
+        "id": "ring-bg",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0.138,
+          "rx": 0.082,
+          "ry": 0.068
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.048
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.6,
+          "lag": 0.08,
+          "pivot": [0, 0.01]
+        }
+      },
+      {
+        "id": "ring",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0.138,
+          "rx": 0.082,
+          "ry": 0.068
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.026
+        },
+        "motion": {
+          "kind": "sway",
+          "amplitude": 0.05,
+          "frequency": 1.6,
+          "lag": 0.08,
+          "pivot": [0, 0.01]
+        }
+      },
+      {
+        "id": "knob",
+        "geometry": {
+          "kind": "ellipsoid",
+          "center": [0, 0.002, 0.065],
+          "rx": 0.068,
+          "ry": 0.062,
+          "rz": 0.055
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "knob-shine",
+        "z": 0.122,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": -0.019,
+          "cy": -0.017,
+          "rx": 0.016,
+          "ry": 0.014
+        },
+        "attrs": {
+          "fill": "paper"
+        }
+      }
+    ]
+  }
+}

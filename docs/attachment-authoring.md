@@ -31,30 +31,31 @@ export const attachment = defineAttachment({
 });
 ```
 
-这份 scene 是可序列化的数据。局部单位是头部半径；size 先缩放局部几何，再由骨架挂载投影。没有 `project()`、屏幕坐标、DOM 或相机计算。
+这份 scene 是可序列化的数据。局部单位是头部半径；`scaleParameter`（如 `size`）先缩放局部几何，`liftParameter`（如 `hoverHeight`）再沿头顶法向（`-down`）抬升悬空高度，然后由骨架挂载投影。没有 `project()`、屏幕坐标、DOM 或相机计算。
 
 - `member: 'left'` / `'right'` 选择成对挂载中的成员，一个饰品可同时声明两侧。
-- `surface: true` 将局部路径采样到骨架声明的曲面区域，用于腮红、花纹。
+- `surface: true` 将局部路径采样到骨架声明的曲面区域，用于胡须、花纹等面部贴合装饰。
 - 默认使用挂载局部空间进行投影。普通平面饰品可以选择 `space: 'flat'`，保留原生 SVG path / ellipse / rect，并由挂载矩阵变换；flat 不支持成员、曲面、mesh 或运动。
-- `attrs` 目前只接受 fill 和可选 opacity。不是任意 SVG 文档导入器。
+- `attrs` 接受 `fill`、`stroke`、`stroke-width`、`stroke-linecap`、`stroke-linejoin` 和可选 `opacity`，并支持 `"ink"` / `"paper"` 语义色（自动跟随当前皮肤的墨色与纸色，默认 `#181a17` / `#f9f9f6`）。不是任意 SVG 文档导入器。
 
 ### 路径
 
-`geometry: {kind: 'path', d: 'M ... C ... Z'}` 支持显式的绝对 `M/L/Q/C/Z`，单个闭合轮廓。多个轮廓使用多个节点。投影模式不接受弧线 A、相对命令、隐式重复参数及复合子路径，遇到这些输入明确报错；不要默默当成另一条路径。
+`geometry: {kind: 'path', d: 'M ... C ... Z'}` 支持显式的绝对 `M/L/Q/C/Z`；带 `Z` 表示闭合轮廓，省略 `Z` 表示开放线条（用于镜框、挂链、折痕等描边路径）。多个轮廓使用多个节点。投影模式不接受弧线 A、相对命令、隐式重复参数及复合子路径，遇到这些输入明确报错；不要默默当成另一条路径。
 
-也可使用 ellipse、圆角 rect、polygon、roundedPolygon 或结构化 cubic。采样在 core 中完成。flat 模式保留原生路径字符串，可使用浏览器支持的 SVG path 语法，但它只能作为平面投影。
+也可使用 `ellipse`（支持 `plane: 'xz'`、`tiltX`、`tiltZ` 以及 `arc: 'front' | 'back'` 拆出水平三维环的前后遮挡半弧）、`ellipsoid`（解析 3D 椭球，任意角度正交投影恒为光滑椭圆）、`sphereHull`（多球体 3D 凸包软体，任意旋转保持 `C¹` 切线连续、绝无锯齿台阶）、`tube`（3D 变径球扫掠软管，适合茎干与围巾领）、`sculpt`（3D 脊线椭截面软雕塑曲面，通过法向零等值线提取任意视角的光滑三维剪影，支持 `baseCap` / `tipCap` 与 `part: 'silhouette' | 'innerEdge' | 'outerEdge'` 精确提取局部内缘分隔线，适合各类 Q 弹有机动物耳饰）、`cylinder`（平滑解析三维圆柱/帽冠/波浪镂空皇冠/圆顶贝雷帽，支持 `part: 'silhouette' | 'frontBand' | 'backWall' | 'frontWall' | 'topRim' | 'frontRim' | 'backRim'`、`wave`、`dome`、`bulge`、`round`）、圆角 `rect`、`polygon`、`roundedPolygon`、`polyline`、`bridge`（在两个挂载成员点间生成自适应鼻梁/连线）或结构化 `cubic`；节点还可附加 `z`、`curveZ`、`rotateY`、`slot`、`behindDepth`（按视角深度自动切入 `head.behind` 真实遮挡）与 `fadeDepth`（随深度平滑淡入结构分界线）。采样在 core 中完成。flat 模式保留原生路径字符串，可使用浏览器支持的 SVG path 语法，但它只能作为平面投影。
 
 ## 声明运动
 
 挂坠节点增加：
 
 ```ts
-motion: {kind: 'sway', amplitude: .14, frequency: 2.15, lag: .2}
+motion: {kind: 'sway', amplitude: .14, frequency: 2.15, lag: .2, pivot: [0.24, 0.055]}
+motion: {kind: 'bounce', amplitude: .035, frequency: 1.45, bend: .1, pivot: [0, 0.05]}
 ```
 
-core 围绕局部原点摆动，补偿头部倾斜并加入末端延迟；左右成员默认错相。可配置 phase。它是确定性动画，不是真实惯性物理模拟。关闭动态时，宿主运行时传入零时间，饰品运动随之冻结。
+core 围绕局部原点（或显式声明的 `pivot`）驱动确定性运动，补偿头部倾斜并默认错开左右成员相位：`sway` 适合领带/挂链/围巾尾等轻摆挂坠；`bounce` 支持上下双向平滑末梢弯曲（`bend`）及可选体积守恒挤压（`squash`）与周期轻抖（`twitch`，默认关闭）。可配置 phase。它们是确定性动画，不是真实惯性物理模拟。关闭动态时，宿主运行时传入固定时间，饰品运动随之冻结。
 
-静态轮廓及 motion 可以直接存成数据。需要程序生成布局或特殊轨迹时，scene 也可写成 `({time, parameters}) => ({version: 1, nodes: [...]})`。该函数拿不到挂载投影器，输出仍然是局部场景数据。`attachmentSceneBuilder` 是可选的数据编排助手，不执行渲染。内置 20 款饰品使用 JSON，包括泡泡、萤火和花瓣。
+静态轮廓及 motion 可以直接存成数据。需要程序生成布局或特殊轨迹时，scene 也可写成 `({time, parameters}) => ({version: 1, nodes: [...]})`。该函数拿不到挂载投影器，输出仍然是局部场景数据。`attachmentSceneBuilder` 是可选的数据编排助手，不执行渲染。内置 46 款黑白极简饰品全部使用 JSON。
 
 ## 有体积的饰品
 
@@ -67,7 +68,7 @@ core 围绕局部原点摆动，补偿头部倾斜并加入末端延迟；左右
 
 这些结构置于 `{kind:'mesh', id:'surface-', faces:[...]}` 中，可选 `cull:'negative'` / `'positive'` 约定正面投影绕序。core 统一生成网格、投影、在同一个 mesh 内按平均深度排列面。需要互相排序的部件放入同一个 mesh。
 
-参考 `packages/grove/src/accessories/hat.json`：礼帽只声明截面、圆环、底面和颜色，由 Core 完成网格生成、投影及深度排序。
+核心同时支持多边形体积网格与平滑解析三维矢量原语（`cylinder`、`sculpt`、`ellipsoid`、`sphereHull`、`tube`、`plane: 'xz'` 椭圆及 `z`/`curveZ`/`rotateY`）；Grove 内置的 46 款 2D 黑白极简饰品均采用平滑解析三维矢量，兼具真实 3D 转向/俯仰透视与无锯齿轮廓。
 
 这仍是受约束的 2.5D 系统。平均深度排序不解决任意相交面、角色与饰品间的通用遮挡，也不会自动规避其他饰品。优先用前景平面或主动悬空造型。
 
@@ -92,19 +93,21 @@ localTransform 声明局部二维变换，通道可驱动平移和旋转。静�
 
 ## Grove 挂载接口
 
-Bloub 与 Mew 提供以下接口；每个接口在 Studio 中是一个独立分组，同一排他接口同时佩戴一款饰品。
+统一 2D 头部骨架提供以下接口；每个接口在 Studio 中是一个独立分组，同一排他接口同时佩戴一款饰品。
 
-| 接口 | 空间 | Grove 饰品 |
+| 接口 | 空间 | Grove 2D 黑白饰品 |
 | --- | --- | --- |
-| `head.crown` | 头顶局部坐标系 | Sage Hat, Cream Halo, Twin Sprout |
-| `head.sides` | 成对连接区域 | Floppy Ears, Cream Horns |
-| `head.forehead` | 额头局部坐标系 / 表面 | Honey Gem, Cream Blossom, Moon Mark |
-| `head.cheeks` | 成对曲面区域 | Peach Blush, Sesame Freckles, Star Freckles |
-| `head.lower.front` | 下缘前侧局部坐标系 | Clay Bow, Sage Scarf, Round Charm |
-| `head.lower.sides` | 成对连接区域 | Twin Bells, Pearl Drops, Ribbon Drops |
-| `character.orbit` | 角色中心与范围 | Floating Bubbles, Firefly Glow, Drifting Petals |
+| `head.crown` | 头顶局部坐标系 | Top Hat (礼帽), Beret (贝雷帽), Mini Crown (小皇冠), Halo (极简光环), Sprout (极简小芽), Witch Hat (巫师帽), Beanie (针织帽), Baseball Cap (棒球帽), Chef Hat (厨师帽), Straw Hat (草帽), Headband Bow (蝴蝶结发饰), Antenna (天线呆毛) |
+| `head.sides` | 头部左右独立切平面（含 `left` / `right` 成员） | Cat Ears (猫耳), Bunny Ears (兔耳), Bear Ears (圆耳), Floppy Ears (垂耳), Fox Ears (狐狸耳), Devil Horns (小恶魔角), Angel Wings (小翅膀), Headphones (头戴耳机) |
+| `head.forehead` | 额头曲面区域 | Forehead Star (额头星印), Sleep Mask (睡眠眼罩), Headband (运动头带) |
+| `head.eyes` | 眼部球面切平面（含 `left` / `right` 成员） | Square Glasses (方框眼镜), Round Glasses (圆框眼镜), Sunglasses (墨镜), Monocle (单片眼镜), Star Glasses (星星墨镜), Heart Glasses (爱心眼镜), Eye Patch (海盗眼罩) |
+| `head.cheeks` | 双颊曲面区域（含 `left` / `right` 成员） | Cheek Blush (害羞腮红), Band-Aid (创可贴), Whiskers (猫咪胡须) |
+| `head.mouth` | 面部下方曲面区域 | Mustache (小胡子), Pacifier (奶嘴), Grass Stem (叼草小枝), Face Mask (极简口罩) |
+| `head.lower.front` | 下缘前侧局部坐标系 | Bow Tie (领结), Necktie (领带), Scarf (极简围巾), Bell Collar (铃铛项圈), Cape Collar (小披风领), Pearl Necklace (珍珠项链) |
+| `character.orbit` | 角色中心 3D 环绕空间 | Orbit Stars (星光环绕), Music Notes (飘浮音符), Orbit Hearts (爱心环绕) |
+| `head.lower.sides` | 通用扩展挂载接口 | 保留给自定义资源包与扩展饰品 |
 
-挂载由骨架逐帧输出朝向、尺度与可见性。符号状态可隐藏头部挂载；Mew 的原生耳朵属于骨架，佩戴额外饰品不会移除它们。其他骨架只有声明兼容的接口才能使用相应饰品。
+挂载由骨架逐帧输出朝向、尺度与可见性。符号状态可隐藏头部与耳饰挂载；其他骨架只有声明兼容的接口才能使用相应饰品。
 
 ## 在 Grove 中组织数据
 

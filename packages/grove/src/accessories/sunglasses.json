@@ -1,0 +1,265 @@
+{
+  "name": "Sunglasses",
+  "id": "sunglasses",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "temple-left-bg",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.20, -0.105, 0.05],
+            [-0.24, -0.105, 0.0],
+            [-0.25, -0.095, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.082,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right-bg",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.20, -0.105, 0.05],
+            [0.24, -0.105, 0.0],
+            [0.25, -0.095, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.082,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge-bg",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.155, -0.145, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.155, -0.145, 0.05]
+          },
+          "arch": -0.016,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.084,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "rim-left-bg",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.155 -0.145 L 0.155 -0.145 Q 0.22 -0.145 0.215 -0.075 L 0.195 0.075 Q 0.18 0.16 0.085 0.16 L -0.085 0.16 Q -0.18 0.16 -0.195 0.075 L -0.215 -0.075 Q -0.22 -0.145 -0.155 -0.145 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "ink",
+          "stroke-width": 0.076
+        }
+      },
+      {
+        "id": "rim-right-bg",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.155 -0.145 L 0.155 -0.145 Q 0.22 -0.145 0.215 -0.075 L 0.195 0.075 Q 0.18 0.16 0.085 0.16 L -0.085 0.16 Q -0.18 0.16 -0.195 0.075 L -0.215 -0.075 Q -0.22 -0.145 -0.155 -0.145 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "ink",
+          "stroke-width": 0.076
+        }
+      },
+      {
+        "id": "temple-left",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.20, -0.105, 0.05],
+            [-0.24, -0.105, 0.0],
+            [-0.25, -0.095, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.04,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.20, -0.105, 0.05],
+            [0.24, -0.105, 0.0],
+            [0.25, -0.095, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.04,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.155, -0.145, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.155, -0.145, 0.05]
+          },
+          "arch": -0.016,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.042,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "lens-left",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.155 -0.145 L 0.155 -0.145 Q 0.22 -0.145 0.215 -0.075 L 0.195 0.075 Q 0.18 0.16 0.085 0.16 L -0.085 0.16 Q -0.18 0.16 -0.195 0.075 L -0.215 -0.075 Q -0.22 -0.145 -0.155 -0.145 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.036
+        }
+      },
+      {
+        "id": "lens-right",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.155 -0.145 L 0.155 -0.145 Q 0.22 -0.145 0.215 -0.075 L 0.195 0.075 Q 0.18 0.16 0.085 0.16 L -0.085 0.16 Q -0.18 0.16 -0.195 0.075 L -0.215 -0.075 Q -0.22 -0.145 -0.155 -0.145 Z"
+        },
+        "attrs": {
+          "fill": "ink",
+          "stroke": "paper",
+          "stroke-width": 0.036
+        }
+      },
+      {
+        "id": "shine-left-1",
+        "member": "left",
+        "z": 0.058,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.105 0.065 L 0.035 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "shine-left-2",
+        "member": "left",
+        "z": 0.058,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.015 0.078 L 0.08 -0.018"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "shine-right-1",
+        "member": "right",
+        "z": 0.058,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.105 0.065 L 0.035 -0.075"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.026,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "shine-right-2",
+        "member": "right",
+        "z": 0.058,
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.015 0.078 L 0.08 -0.018"
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.018,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "rivet-left",
+        "member": "left",
+        "z": 0.058,
+        "geometry": { "kind": "ellipse", "cx": -0.155, "cy": -0.098, "rx": 0.014, "ry": 0.014 },
+        "attrs": { "fill": "paper" }
+      },
+      {
+        "id": "rivet-right",
+        "member": "right",
+        "z": 0.058,
+        "geometry": { "kind": "ellipse", "cx": 0.155, "cy": -0.098, "rx": 0.014, "ry": 0.014 },
+        "attrs": { "fill": "paper" }
+      }
+    ]
+  }
+}

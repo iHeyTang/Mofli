@@ -1,0 +1,55 @@
+{
+  "name": "Bear Ears",
+  "id": "bear-ears",
+  "mount": "head.sides",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "left-body",
+        "member": "left",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.65,
+          "tipCap": 0.8,
+          "sections": [
+            [0.07, 0.17, -0.03, 0.265, 0.15],
+            [-0.025, -0.045, -0.02, 0.28, 0.16],
+            [-0.125, -0.23, -0.03, 0.22, 0.13]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      },
+      {
+        "id": "right-body",
+        "member": "right",
+        "behindDepth": -0.04,
+        "geometry": {
+          "kind": "sculpt",
+          "baseCap": 0.65,
+          "tipCap": 0.8,
+          "sections": [
+            [-0.07, 0.17, -0.03, 0.265, 0.15],
+            [0.025, -0.045, -0.02, 0.28, 0.16],
+            [0.125, -0.23, -0.03, 0.22, 0.13]
+          ]
+        },
+        "attrs": {
+          "fill": "ink"
+        }
+      }
+    ]
+  }
+}

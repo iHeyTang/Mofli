@@ -1,0 +1,203 @@
+{
+  "name": "Round Glasses",
+  "id": "round-glasses",
+  "mount": "head.eyes",
+  "slot": "head.overlay",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "temple-left-bg",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.205, -0.015, 0.05],
+            [-0.235, -0.015, 0.01],
+            [-0.245, -0.01, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.064,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right-bg",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.205, -0.015, 0.05],
+            [0.235, -0.015, 0.01],
+            [0.245, -0.01, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.064,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge-bg",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.205, -0.02, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.205, -0.02, 0.05]
+          },
+          "arch": -0.075,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.066,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "frame-left-bg",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.205,
+          "ry": 0.205
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068
+        }
+      },
+      {
+        "id": "frame-right-bg",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.205,
+          "ry": 0.205
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "ink",
+          "stroke-width": 0.068
+        }
+      },
+      {
+        "id": "temple-left",
+        "member": "left",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [-0.205, -0.015, 0.05],
+            [-0.235, -0.015, 0.01],
+            [-0.245, -0.01, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "temple-right",
+        "member": "right",
+        "geometry": {
+          "kind": "polyline",
+          "points": [
+            [0.205, -0.015, 0.05],
+            [0.235, -0.015, 0.01],
+            [0.245, -0.01, -0.22]
+          ]
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "bridge",
+        "geometry": {
+          "kind": "bridge",
+          "from": {
+            "member": "left",
+            "point": [0.205, -0.02, 0.05]
+          },
+          "to": {
+            "member": "right",
+            "point": [-0.205, -0.02, 0.05]
+          },
+          "arch": -0.075,
+          "depth": 0.025
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.028,
+          "stroke-linecap": "round"
+        }
+      },
+      {
+        "id": "frame-left",
+        "member": "left",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.205,
+          "ry": 0.205
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03
+        }
+      },
+      {
+        "id": "frame-right",
+        "member": "right",
+        "z": 0.05,
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0,
+          "rx": 0.205,
+          "ry": 0.205
+        },
+        "attrs": {
+          "fill": "none",
+          "stroke": "paper",
+          "stroke-width": 0.03
+        }
+      }
+    ]
+  }
+}
