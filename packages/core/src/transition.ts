@@ -1,7 +1,7 @@
 import {blendMountFrames} from "./attachments.js";
 import type { SvgResource } from "./resources.js";
-import { identity2D, type Affine2D } from "./bindings.js";
-import type { Frame, Shape } from "./index.js";
+import { identity2D, type Affine2D, type Vec3 } from "./bindings.js";
+import type { Frame, Shape, SurfaceMaterial } from "./index.js";
 const num = /-?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][+-]?\d+)?/g;
 function interpolate(
   a: string | number,
@@ -44,6 +44,64 @@ function fade(shape: Shape, weight: number, id = shape.id): Shape {
       ...shape.attrs,
       opacity: Number(shape.attrs.opacity ?? 1) * weight,
     },
+  };
+}
+function blendSurface(
+  a: SurfaceMaterial | undefined,
+  b: SurfaceMaterial | undefined,
+  k: number,
+): SurfaceMaterial | undefined {
+  if (!a && !b) return undefined;
+  if (!b) return { ...a!, alpha: a!.alpha * (1 - k) };
+  if (!a) return { ...b, alpha: b.alpha * k };
+  if (a.kind !== b.kind || a.contour.length !== b.contour.length)
+    return k < 0.5
+      ? { ...a, alpha: a.alpha * (1 - k * 2) }
+      : { ...b, alpha: b.alpha * ((k - 0.5) * 2) };
+  const lerp = (x: number, y: number) => x + (y - x) * k;
+  const norm = (v: Vec3, fallback: Vec3): Vec3 => {
+    const l = Math.hypot(v[0], v[1], v[2]);
+    return l > 1e-6 ? [v[0] / l, v[1] / l, v[2] / l] : fallback;
+  };
+  const lerpV = (u: Vec3, v: Vec3): Vec3 => [
+    lerp(u[0], v[0]),
+    lerp(u[1], v[1]),
+    lerp(u[2], v[2]),
+  ];
+  const forward = norm(lerpV(a.basis.forward, b.basis.forward), [0, 0, 1]);
+  const rawR = lerpV(a.basis.right, b.basis.right);
+  const proj = rawR[0] * forward[0] + rawR[1] * forward[1] + rawR[2] * forward[2];
+  const right = norm(
+    [rawR[0] - forward[0] * proj, rawR[1] - forward[1] * proj, rawR[2] - forward[2] * proj],
+    [1, 0, 0],
+  );
+  const down: Vec3 = [
+    forward[1] * right[2] - forward[2] * right[1],
+    forward[2] * right[0] - forward[0] * right[2],
+    forward[0] * right[1] - forward[1] * right[0],
+  ];
+  return {
+    ...b,
+    color: String(interpolate(a.color, b.color, k) ?? b.color),
+    paper: String(interpolate(a.paper, b.paper, k) ?? b.paper),
+    alpha: lerp(a.alpha, b.alpha),
+    center: { x: lerp(a.center.x, b.center.x), y: lerp(a.center.y, b.center.y) },
+    radii: { x: lerp(a.radii.x, b.radii.x), y: lerp(a.radii.y, b.radii.y) },
+    basis: { right, down, forward },
+    contour: b.contour.map((p, i) => ({
+      x: lerp(a.contour[i]!.x, p.x),
+      y: lerp(a.contour[i]!.y, p.y),
+    })),
+    eyes:
+      a.eyes.length === b.eyes.length
+        ? b.eyes.map((e, i) => ({
+            x: lerp(a.eyes[i]!.x, e.x),
+            y: lerp(a.eyes[i]!.y, e.y),
+            rx: lerp(a.eyes[i]!.rx, e.rx),
+            ry: lerp(a.eyes[i]!.ry, e.ry),
+            alpha: lerp(a.eyes[i]!.alpha, e.alpha),
+          }))
+        : b.eyes,
   };
 }
 /** Fixed-topology geometry morph; unmatched/incompatible shapes crossfade. */
@@ -124,10 +182,18 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
         y1: old.y1 + (next.y1 - old.y1) * k,
         x2: old.x2 + (next.x2 - old.x2) * k,
         y2: old.y2 + (next.y2 - old.y2) * k,
-        stops: next.stops.map((v, i) => ({
-          offset: old.stops[i]!.offset + (v.offset - old.stops[i]!.offset) * k,
-          color: interpolate(old.stops[i]!.color, v.color, k) as string,
-        })),
+        stops: next.stops.map((v, i) => {
+          const prev = old.stops[i]!;
+          const opacity =
+            prev.opacity !== undefined || v.opacity !== undefined
+              ? (prev.opacity ?? 1) + ((v.opacity ?? 1) - (prev.opacity ?? 1)) * k
+              : undefined;
+          return {
+            offset: prev.offset + (v.offset - prev.offset) * k,
+            color: interpolate(prev.color, v.color, k) as string,
+            ...(opacity !== undefined ? { opacity } : {}),
+          };
+        }),
       });
     } else resources.push(next);
   }
@@ -139,8 +205,10 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
           paper: String(interpolate(a.palette.paper, b.palette.paper, k) ?? b.palette.paper),
         }
       : (b.palette ?? a.palette);
+  const surface = blendSurface(a.surface, b.surface, k);
   return {
     ...(resources.length ? { resources } : {}),
+    ...(surface ? { surface } : {}),
     ...(b.viewBox ? { viewBox: b.viewBox } : {}),
     ...(palette ? { palette } : {}),
     shapes,

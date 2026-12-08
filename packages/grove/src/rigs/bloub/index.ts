@@ -9,6 +9,12 @@ import {characterExpression, characterCatalogExpression, softSocketExpression, t
 import { characterProfiles } from "./character-profiles.js";
 import { renderActionCue } from "./action-cues.js";
 import { renderActionFx, type ActionFxLayer } from "./action-fx.js";
+import {
+  BODY_MATERIALS,
+  buildBodySurface,
+  type BodyMaterial,
+} from "./body-material.js";
+export { BODY_MATERIALS, type BodyMaterial };
 export { shapeOptions, expressionOptions, colorOptions } from "./catalog.js";
 import { SHAPES } from "./vendor/skins.js";
 import { EXPRESSIONS, type BotExpression } from "./vendor/expressions.js";
@@ -59,6 +65,7 @@ export function bloubFrame(
   eyes: "solid" | "socket" = "solid",
   cueShapes: readonly Shape[] = [],
   fx?: ActionFxLayer,
+  material: BodyMaterial = "matte",
 ): Frame {
   const mounts=frame.mounts;
   if (eyes === "socket" || frame.eyes.some(eye=>eye.geometry))
@@ -87,6 +94,15 @@ export function bloubFrame(
         };
       }),
     };
+  const bodySurface = buildBodySurface(
+    material,
+    frame.bodyPath,
+    ink,
+    paper,
+    frame.bodyAlpha,
+    frame.eyes,
+    mounts,
+  );
   const resources: SvgResource[] = [
     {
       id: "face-mask",
@@ -95,7 +111,10 @@ export function bloubFrame(
         {
           id: "silhouette",
           kind: "path",
-          attrs: { d: frame.bodyPath, fill: "#ffffff" },
+          attrs: {
+            d: frame.bodyPath,
+            fill: "#ffffff",
+          },
         },
         ...frame.eyes.map((eye, i): Shape => ({
           id: `eye-${i}`,
@@ -132,6 +151,7 @@ export function bloubFrame(
       })),
     })),
     ...(fx?.resources ?? []),
+    ...(bodySurface?.resources ?? []),
   ];
   const pupils: Shape[] = [];
   if (eyes === "socket") {
@@ -216,6 +236,7 @@ export function bloubFrame(
       },
       mask: "face-mask",
     },
+    ...(bodySurface?.eyeOverlays ?? []),
     ...pupils,
     ...(!frame.dotsBehind ? dots : []),
   ];
@@ -247,6 +268,7 @@ export function bloubFrame(
     viewBox: { x: -158, y: -158, width: 316, height: 316 },
     palette: { ink, paper },
     resources,
+    ...(bodySurface ? { surface: bodySurface.surface } : {}),
     shapes: [...baseShapes, ...foregroundShapes],
     mounts,
     slots: { "head.behind": 0, "head.overlay": overlaySlot },
@@ -513,6 +535,7 @@ export const bloubRig: Rig = {
   variants: {
     eyes: ["solid", "socket"],
     temperament: ["classic", "mellow", "spry", "steady"],
+    material: BODY_MATERIALS,
   },
   poseParameters: {
     state: { min: -1, max: SEQUENCE.length - 1, default: -1 },
@@ -542,13 +565,18 @@ export const bloubRig: Rig = {
   updateSkin({ skin, previousSkin, prepared, skinTime, restart }) {
     const selected = selectedState(skin),
       p = prepared as Prepared;
+    const sameMotionVariants =
+      skin.variants?.eyes === previousSkin.variants?.eyes &&
+      skin.variants?.temperament === previousSkin.variants?.temperament;
     if (
       !restart &&
       selected === previousSkin.parameters.state &&
       skin.parameters.shape === previousSkin.parameters.shape &&
       skin.parameters.expression === previousSkin.parameters.expression &&
       JSON.stringify(skin.parameters) ===
-        JSON.stringify(previousSkin.parameters) && JSON.stringify(skin.variants) === JSON.stringify(previousSkin.variants) && JSON.stringify(skin.design) === JSON.stringify(previousSkin.design)
+        JSON.stringify(previousSkin.parameters) &&
+      sameMotionVariants &&
+      JSON.stringify(skin.design) === JSON.stringify(previousSkin.design)
     )
       return { prepared: p, transition: "rig" };
     const current = playback(p, skinTime);
@@ -610,6 +638,7 @@ export const bloubRig: Rig = {
         skin.variants?.eyes === "socket" ? "socket" : "solid",
         cueShapes,
         fx,
+        (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
       );
     }
     const { engine, local } = playback(prepared as Prepared, skinTime);
@@ -652,6 +681,7 @@ export const bloubRig: Rig = {
       skin.variants?.eyes === "socket" ? "socket" : "solid",
       cueShapes,
       fx,
+      (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
     );
   },
 };

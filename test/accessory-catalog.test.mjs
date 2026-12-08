@@ -196,6 +196,7 @@ test('monochrome presets and seeded randomizer produce valid distinct PetConfigs
   assert.ok(monochromePresets.length >= 8);
   for (const preset of monochromePresets) {
     const config = createMonochromePetConfig(preset);
+    assert.deepEqual(config.pose, { state: 0, expression: -1 });
     const pet = registry.create(config);
     assert.ok(pet.sample(1).shapes.length > 0);
   }
@@ -208,8 +209,9 @@ test('monochrome presets and seeded randomizer produce valid distinct PetConfigs
     excludeSignature: a.map((x) => x.type).join(','),
   });
   assert.notEqual(c.map((x) => x.type).join(','), a.map((x) => x.type).join(','));
-  for (let seed = 1; seed <= 8; seed++) {
+  for (let seed = 1; seed <= 12; seed++) {
     const generated = generateMonochromePetConfig({ seed });
+    assert.deepEqual(generated.pose, { state: 0, expression: -1 });
     assert.ok(registry.create(generated).sample(1).shapes.length > 0);
   }
 });

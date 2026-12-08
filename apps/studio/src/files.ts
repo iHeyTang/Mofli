@@ -19,7 +19,7 @@ export function exportFrameSvg(frame: Frame, filename: string) {
   host.style.cssText =
     "position:fixed;left:-9999px;top:-9999px;width:320px;height:320px;visibility:hidden;pointer-events:none";
   document.body.append(host);
-  const renderer = createSvgRenderer(host);
+  const renderer = createSvgRenderer(host, { surfaceMode: "image" });
   try {
     renderer.render(frame);
     const base = frame.viewBox ?? frame.bounds;

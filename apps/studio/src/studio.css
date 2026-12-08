@@ -141,6 +141,9 @@ h1,h2,h3,p {margin:0}
 .inspector-control-group .segmented {margin-bottom:0}
 .inspector-field-label {display:block;font-size:12px;color:var(--studio-muted);margin-bottom:8px}
 .segmented-compact button {padding:7px 4px;white-space:nowrap}
+.material-control-group {margin:14px 0 12px}
+.segmented-material {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+.segmented-material button {padding:7px 2px;font-size:11px;white-space:nowrap}
 .color-list {display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
 .color-list label {display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--studio-muted)}
 .color-value {display:flex;align-items:center;gap:10px;color:var(--studio-ink);font:11px ui-monospace,monospace}

@@ -32,7 +32,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "gentleman",
     name: "Gentleman",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 12 },
     attachments: [
       { id: "hat", type: "hat" },
       { id: "monocle", type: "monocle" },
@@ -44,7 +43,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "scholar",
     name: "Scholar",
     skinId: "mofli-stone",
-    pose: { state: 0, expression: 1 },
     attachments: [
       { id: "square-glasses", type: "square-glasses", parameters: { size: 1.12 } },
       { id: "necktie", type: "necktie" },
@@ -54,7 +52,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "artist",
     name: "Artist",
     skinId: "mofli-bean",
-    pose: { state: 0, expression: 11 },
     attachments: [
       { id: "beret", type: "beret" },
       { id: "round-glasses", type: "round-glasses" },
@@ -65,7 +62,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "cool",
     name: "Cool",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 12 },
     attachments: [
       { id: "sunglasses", type: "sunglasses" },
       { id: "bow", type: "bow" },
@@ -75,7 +71,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "royal",
     name: "Royal",
     skinId: "mofli-stone",
-    pose: { state: 0, expression: 4 },
     attachments: [
       { id: "crown", type: "crown" },
       { id: "monocle", type: "monocle", parameters: { size: 1.12 } },
@@ -85,7 +80,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "sprout",
     name: "Sprout",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 4 },
     attachments: [
       { id: "sprout", type: "sprout" },
       { id: "round-glasses", type: "round-glasses" },
@@ -95,14 +89,12 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "angel",
     name: "Halo",
     skinId: "mofli-bean",
-    pose: { state: 0, expression: 0 },
     attachments: [{ id: "halo", type: "halo" }],
   },
   {
     id: "dapper-cat",
     name: "Dapper Cat",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 12 },
     attachments: [
       { id: "cat-ears", type: "cat-ears" },
       { id: "hat", type: "hat" },
@@ -114,7 +106,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "bunny",
     name: "Bunny",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 4 },
     attachments: [
       { id: "bunny-ears", type: "bunny-ears" },
       { id: "bow", type: "bow" },
@@ -124,7 +115,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "puppy",
     name: "Puppy",
     skinId: "mofli-stone",
-    pose: { state: 0, expression: 0 },
     attachments: [
       { id: "floppy-ears", type: "floppy-ears" },
       { id: "scarf", type: "scarf" },
@@ -134,7 +124,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "wizard",
     name: "Wizard",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 11 },
     attachments: [
       { id: "witch-hat", type: "witch-hat" },
       { id: "round-glasses", type: "round-glasses" },
@@ -146,7 +135,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "dj",
     name: "DJ",
     skinId: "mofli-bean",
-    pose: { state: 0, expression: 3 },
     attachments: [
       { id: "headphones", type: "headphones" },
       { id: "sunglasses", type: "sunglasses" },
@@ -157,7 +145,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "imp",
     name: "Little Imp",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 12 },
     attachments: [
       { id: "devil-horns", type: "devil-horns" },
       { id: "cheek-blush", type: "cheek-blush" },
@@ -168,7 +155,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "cherub",
     name: "Cherub",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 4 },
     attachments: [
       { id: "halo", type: "halo" },
       { id: "angel-wings", type: "angel-wings" },
@@ -179,7 +165,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "pirate",
     name: "Pirate",
     skinId: "mofli-stone",
-    pose: { state: 0, expression: 12 },
     attachments: [
       { id: "eye-patch", type: "eye-patch" },
       { id: "band-aid", type: "band-aid" },
@@ -190,7 +175,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "chef",
     name: "Chef",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 4 },
     attachments: [
       { id: "chef-hat", type: "chef-hat" },
       { id: "mustache", type: "mustache" },
@@ -201,7 +185,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "baby",
     name: "Baby Mochi",
     skinId: "mofli-dough",
-    pose: { state: 0, expression: 0 },
     attachments: [
       { id: "bear-ears", type: "bear-ears" },
       { id: "cheek-blush", type: "cheek-blush" },
@@ -213,7 +196,6 @@ export const monochromePresets: readonly MonochromePreset[] = [
     id: "kitsune",
     name: "Kitsune",
     skinId: "mofli-bean",
-    pose: { state: 0, expression: 11 },
     attachments: [
       { id: "fox-ears", type: "fox-ears" },
       { id: "forehead-star", type: "forehead-star" },
@@ -231,7 +213,7 @@ export function createMonochromePetConfig(preset: MonochromePreset): PetConfig {
     version: 1,
     skin: structuredClone(skin),
     rigConfig: { ...(skin.rigConfig ?? {}), ...(preset.rigConfig ?? {}) },
-    pose: { state: 0, ...(preset.pose ?? {}) },
+    pose: { state: 0, expression: -1, ...(preset.pose ?? {}) },
     attachments: preset.attachments.map((a) => ({
       id: a.id,
       type: a.type,
@@ -315,7 +297,7 @@ export function generateMonochromeAttachments(
   return [{ id: fallback.attachment.id, type: fallback.attachment.id, version: 1 }];
 }
 
-/** Generate a complete monochrome 2D PetConfig with skin, expression and accessories. */
+/** Generate a complete monochrome 2D PetConfig with skin and accessories in natural idle pose. */
 export function generateMonochromePetConfig(
   options: { seed?: number; skinId?: string } = {},
 ): PetConfig {
@@ -328,9 +310,6 @@ export function generateMonochromePetConfig(
   const skin =
     (options.skinId ? skinById.get(options.skinId) : undefined) ??
     monochromeSkins[Math.floor(nextSeed(rng) * monochromeSkins.length)]!;
-  const expressionPool = [-1, 0, 1, 4, 11, 12];
-  const expression =
-    expressionPool[Math.floor(nextSeed(rng) * expressionPool.length)]!;
   const attachments = generateMonochromeAttachments({
     seed: Math.floor(nextSeed(rng) * 0xffffffff),
   });
@@ -338,7 +317,7 @@ export function generateMonochromePetConfig(
     version: 1,
     skin: structuredClone(skin),
     rigConfig: structuredClone(skin.rigConfig ?? {}),
-    pose: { state: 0, expression },
+    pose: { state: 0, expression: -1 },
     attachments,
   };
 }

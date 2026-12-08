@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PetEngine, validateSkin } from "@mofli/core";
+import { PetEngine, blendFrames, validateSkin } from "@mofli/core";
 import { bloubRig, defineBloubSkin } from "@mofli/grove/rigs/bloub";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import { bloubSkin } from "@mofli/grove/skins/bloub";
@@ -65,4 +65,54 @@ test("skin defaults obey rig constraints and eye/body controls work even on Blou
   const wideBody = new PetEngine(bloubRig, bloubSkin, { rigConfig: { bodyWidth: 1.25 }, pose: { state: 0 } }).sample(1, true);
   assert.notDeepEqual(baseFrame.resources[0].shapes, wideEyes.resources[0].shapes);
   assert.notEqual(baseFrame.shapes[0].attrs.d, wideBody.shapes[0].attrs.d);
+});
+
+test("body material variants emit declarative GPU surface descriptors, preserve default matte, blend, and round-trip", () => {
+  const defaultFrame = new PetEngine(bloubRig, doughSkin, { pose: { state: 0 } }).sample(1, true);
+  assert.equal(defaultFrame.surface, undefined);
+  const matteFrame = new PetEngine(
+    bloubRig,
+    { ...doughSkin, variants: { ...doughSkin.variants, material: "matte" } },
+    { pose: { state: 0 } },
+  ).sample(1, true);
+  assert.deepEqual(matteFrame, defaultFrame);
+
+  for (const material of ["fluffy", "felt", "velvet", "clay", "vinyl", "ceramic", "paper"]) {
+    const skin = {
+      ...doughSkin,
+      colors: { body: "#a87654", paper: "#f9f9f6" },
+      variants: { ...doughSkin.variants, material },
+    };
+    const engine = new PetEngine(bloubRig, skin, { pose: { state: 0 } });
+    const frame = engine.sample(1, true);
+    assert.ok(!/NaN|Infinity/.test(JSON.stringify(frame)), `${material} stays finite`);
+    assert.equal(frame.surface?.kind, material);
+    assert.equal(frame.surface?.replaceShapeId, "ink-body");
+    assert.equal(frame.surface?.paperShapeId, "paper-body");
+    assert.equal(frame.surface?.contour.length, 64);
+    assert.ok(frame.surface.radii.x > 20 && frame.surface.radii.y > 20);
+    // Verify orthonormal head basis matches eye gaze direction (looking right => forward.x > 0)
+    const turned = new PetEngine(bloubRig, skin, {
+      rigConfig: { customFace: 1, faceYaw: 18, facePitch: 12, faceRoll: 10 },
+      pose: { state: 0 },
+    }).sample(1, true);
+    const { right, down, forward } = turned.surface.basis;
+    assert.ok(forward[0] > 0.2, `${material} looking right shifts forward.x positive`);
+    assert.ok(forward[1] < -0.1, `${material} looking up shifts forward.y negative`);
+    const dotFR = forward[0] * right[0] + forward[1] * right[1] + forward[2] * right[2];
+    const dotFD = forward[0] * down[0] + forward[1] * down[1] + forward[2] * down[2];
+    assert.ok(Math.abs(dotFR) < 1e-4 && Math.abs(dotFD) < 1e-4, `${material} basis is orthonormal`);
+    assert.ok(frame.shapes.some((s) => s.id === "surface-eye-0"), `${material} emits crisp eye overlays`);
+    assert.equal(engine.exportSkin().variants.material, material);
+
+    // Blending two frames with same surface kind interpolates contour & colors smoothly
+    const nextFrame = engine.sample(1.4, false);
+    const mid = blendFrames(frame, nextFrame, 0.5);
+    assert.equal(mid.surface?.kind, material);
+    assert.equal(mid.surface?.contour.length, 64);
+    assert.ok(!/NaN|Infinity/.test(JSON.stringify(mid)));
+  }
+  assert.throws(() =>
+    validateSkin({ ...doughSkin, variants: { ...doughSkin.variants, material: "invalid" } }, bloubRig),
+  );
 });

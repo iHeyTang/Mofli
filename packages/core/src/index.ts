@@ -9,7 +9,7 @@ export {headMounts,headMountCapabilities,type HeadMountInput} from "./mount-spac
 export {composeAttachments,contourMounts,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type VolumeMount,type AttachmentContext} from "./attachments.js";
 import type { SvgResource } from "./resources.js";
 export type { SvgResource } from "./resources.js";
-import type { Affine2D } from "./bindings.js";
+import type { Affine2D, Vec3 } from "./bindings.js";
 export {
   bindPlane,
   bindEllipsoid,
@@ -91,12 +91,43 @@ export interface Shape {
   kind: "path" | "ellipse" | "rect" | "line";
   attrs: Record<string, string | number>;
 }
+export type SurfaceMaterialKind =
+  | "fluffy"
+  | "felt"
+  | "velvet"
+  | "clay"
+  | "vinyl"
+  | "ceramic"
+  | "paper";
+export interface SurfaceEye {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  alpha: number;
+}
+/** Pure declarative GPU surface material descriptor (framework- and DOM-independent). */
+export interface SurfaceMaterial {
+  kind: SurfaceMaterialKind;
+  color: string;
+  paper: string;
+  alpha: number;
+  contour: readonly Point[];
+  center: Point;
+  radii: Point;
+  /** Orthonormal head basis in screen space (+x right, +y down, +z toward viewer). */
+  basis: { right: Vec3; down: Vec3; forward: Vec3 };
+  eyes: readonly SurfaceEye[];
+  replaceShapeId: string;
+  paperShapeId?: string;
+}
 export interface Frame {
   hitArea?: HitArea;
   mounts?: import("./attachments.js").MountFrames;
   slots?: Record<string,number>;
   palette?: { ink: string; paper: string };
   resources?: SvgResource[];
+  surface?: SurfaceMaterial;
   viewBox?: { x: number; y: number; width: number; height: number };
   shapes: Shape[];
   anchors: Point[];

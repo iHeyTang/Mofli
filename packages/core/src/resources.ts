@@ -21,4 +21,12 @@ export type SvgResource =
       x2: number;
       y2: number;
       stops: { offset: number; color: string; opacity?: number }[];
+    }
+  | {
+      id: string;
+      kind: "pattern";
+      width: number;
+      height: number;
+      transform?: import("./bindings.js").Affine2D;
+      shapes: Shape[];
     };

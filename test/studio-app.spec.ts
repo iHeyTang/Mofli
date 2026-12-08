@@ -117,6 +117,11 @@ test('accessory library groups monochrome mounts, replaces variants, applies pre
  const beforeStage = (await page.locator('#stage').boundingBox())!;
  await page.locator('[data-preset="dapper-cat"]').click();
  await expect(page.locator('#status')).toContainText('绅士猫');
+ await expect(page.locator('[data-expression="-1"]')).toHaveAttribute('aria-pressed', 'true');
+ await page.click('#shuffle-character');
+ await expect(page.locator('[data-expression="-1"]')).toHaveAttribute('aria-pressed', 'true');
+ await page.locator('[data-preset="dapper-cat"]').click();
+ await expect(page.locator('#status')).toContainText('绅士猫');
  const afterWorkshop = (await page.locator('.workshop').boundingBox())!;
  const afterStage = (await page.locator('#stage').boundingBox())!;
  expect(Math.abs(afterWorkshop.height - beforeWorkshop.height)).toBeLessThan(0.5);
@@ -343,12 +348,20 @@ for (const viewport of [{width:390,height:844},{width:360,height:667},{width:768
   await expect(page.locator("#ink")).toHaveValue("#4492d6");
   await expect(swatches.getByRole("button", { name: "身体颜色：晴空蓝" })).toHaveAttribute("aria-pressed", "true");
 
+  // Material picker exposes all 8 curated materials and mounts the GPU surface canvas layer
+  const materialGroup = page.getByRole("group", { name: "表面材质" });
+  await expect(materialGroup.getByRole("button")).toHaveCount(8);
+  await materialGroup.getByRole("button", { name: "毛茸茸", exact: true }).click();
+  await expect(materialGroup.getByRole("button", { name: "毛茸茸", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('#avatar svg [data-mofli-surface="fluffy"] canvas')).toHaveCount(1);
+
   // Save & verify exported PetConfig keeps all right-inspector edits
   await page.click("#save-local");
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("mofli.pet.v1")!));
   expect(saved.rigConfig.shape).toBe(9);
   expect(saved.rigConfig.faceRoll).toBe(15);
   expect(saved.skin.colors.body).toBe("#4492d6");
+  expect(saved.skin.variants.material).toBe("fluffy");
   expect(saved.skin.variants.temperament).toBe("spry");
   expect(saved.skin.variants.eyes).toBe("socket");
 
@@ -356,6 +369,8 @@ for (const viewport of [{width:390,height:844},{width:360,height:667},{width:768
   await page.getByRole("button", { name: "恢复皮肤默认" }).click();
   await expect(page.locator("#ink")).toHaveValue("#20231f");
   await expect(swatches.getByRole("button", { name: "身体颜色：经典黑" })).toHaveAttribute("aria-pressed", "true");
+  await expect(materialGroup.getByRole("button", { name: "哑光", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#avatar svg [data-mofli-surface]")).toHaveCount(0);
   await expect(page.locator("#shape-select")).toContainText("棉团原形");
   await expect(temperamentGroup.getByRole("button", { name: "柔和", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(rollSlider).toHaveValue("0");

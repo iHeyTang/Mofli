@@ -226,7 +226,7 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                       <Thumbnail
                         rig={rig}
                         skin={skin}
-                        pose={preset.pose ?? { state: 0 }}
+                        pose={{ state: 0, expression: -1 }}
                         attachments={attachments}
                       />
                       <strong>{label}</strong>
@@ -494,6 +494,38 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </Fragment>
           ))}
         </div>
+        {m.entry.rig.variants?.material && (
+          <div className="inspector-control-group material-control-group">
+            <span className="inspector-field-label">表面材质</span>
+            <div
+              className="segmented segmented-material"
+              role="group"
+              aria-label="表面材质"
+            >
+              {(
+                [
+                  ["matte", "哑光"],
+                  ["fluffy", "毛茸茸"],
+                  ["felt", "羊毛毡"],
+                  ["velvet", "丝绒"],
+                  ["clay", "软陶"],
+                  ["vinyl", "磨砂"],
+                  ["ceramic", "素陶"],
+                  ["paper", "版画"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={(m.skin.variants?.material ?? "matte") === value}
+                  onClick={() => m.setVariant("material", value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <Action
           onPress={() =>
             m.choose(m.entry.skins.find((s) => s.id === m.skin.id) ?? m.skin)
