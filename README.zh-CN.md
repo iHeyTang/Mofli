@@ -1,8 +1,11 @@
 # Mofli
 
-[English](README.md) | **简体中文**
+[English](README.md) | **简体中文** | [官网](https://mofli.superun.yun)
 
 框架无关的交互式 SVG 宠物引擎。使用骨架、皮肤和饰品组装宠物，在 Studio 中预览、调整并导出到自己的项目。
+
+- **官网**：[mofli.superun.yun](https://mofli.superun.yun)
+- **官网搭建工具**：[superun](https://www.superun.com)
 
 需要 Node.js 22.12 或更新版本。
 
@@ -92,6 +95,11 @@ pet.destroy();
 ## 运行边界
 
 Mofli 是受约束的 SVG / 2.5D 引擎，不提供任意三维物体相交或碰撞求解。资源包代码按可信代码执行，没有不可信插件沙箱。Core 默认入口不依赖 DOM；浏览器能力通过 `@mofli/core/browser` 使用。
+
+## 官网与 superun
+
+- **Mofli 官网**：[mofli.superun.yun](https://mofli.superun.yun)
+- **superun**：[superun.com](https://www.superun.com)（[国际版 superun.ai](https://www.superun.ai)）—— AI 驱动的产品创作与对话式开发平台，通过自然语言对话即可快速完成网站、互动原型与全栈应用的设计、构建与一键发布。Mofli 官网基于 superun 搭建与托管。
 
 ## 来源与致谢
 

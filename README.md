@@ -1,8 +1,11 @@
 # Mofli
 
-**English** | [简体中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md) | [Website](https://mofli.superun.yun)
 
 A framework-independent engine for interactive SVG pets. Combine rigs, skins, and accessories, then preview, customize, and export your pet in Studio for use in your own project.
+
+- **Website**: [mofli.superun.yun](https://mofli.superun.yun)
+- **Built with**: [superun](https://www.superun.ai)
 
 Requires Node.js 22.12 or later.
 
@@ -94,6 +97,11 @@ To modify Core, Grove, or Studio, read the [source development guide](CONTRIBUTI
 ## Runtime boundaries
 
 Mofli is a constrained SVG / 2.5D engine. It does not solve arbitrary 3D intersections or collisions. Resource packs run as trusted code, without a sandbox for untrusted plugins. Core's default entry point is DOM-independent; browser integration is available through `@mofli/core/browser`.
+
+## Website & superun
+
+- **Mofli Website**: [mofli.superun.yun](https://mofli.superun.yun)
+- **superun**: [superun.ai](https://www.superun.ai) ([China](https://www.superun.com)) — an AI-powered product creation platform that turns natural-language ideas into interactive websites, prototypes, and full-stack applications through conversation, from visual preview to one-click launch. Mofli's official website is built and hosted with superun.
 
 ## Origins and acknowledgments
 
