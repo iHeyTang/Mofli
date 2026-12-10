@@ -1,5 +1,18 @@
 # @mofli/studio
 
+## 0.4.2
+
+### Patch Changes
+
+- Preserve exact 6-layer SVG/canvas z-order in Safari / macOS WKWebView `webkitMirror` mode:
+
+  - **@mofli/core**: Split native SVG shapes around the WebKit mirror `<canvas>` layers (`underSvg z=0 < behind z=1 < body z=2 < main svg z=3 < overlay z=4 < overSvg z=5`, isolated with `isolation: isolate`) using the same untransformed container CSS geometry. Keeps `stage.over-hands` elements (mini laptop screen lid, floating keycaps, mallet/`+1`/ripples, flash stars, turning pages, steam, sound waves, and status cues) cleanly above 3D textured paws, keeps `stage.under-hands` props (mechanical keyboard, guitar, etc.) below paws, and keeps non-shadable behind-body accessories behind the GPU body.
+  - **@mofli/grove** & **@mofli/studio**: Synchronize release version with `@mofli/core@0.4.2`.
+
+- Updated dependencies
+  - @mofli/core@0.4.2
+  - @mofli/grove@0.4.2
+
 ## 0.4.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@mofli/grove",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "files": [
     "dist",
@@ -54,10 +54,10 @@
   },
   "devDependencies": {
     "typescript": "~5.9.3",
-    "@mofli/studio": "^0.4.1"
+    "@mofli/studio": "^0.4.2"
   },
   "dependencies": {
-    "@mofli/core": "^0.4.1"
+    "@mofli/core": "^0.4.2"
   },
   "license": "MIT",
   "description": "Mofli rigs, skins and accessories for interactive SVG pets",
