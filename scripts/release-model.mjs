@@ -47,3 +47,33 @@ export async function publishInOrder(packages, { exists, publish, wait }) {
     await wait(p);
   }
 }
+
+export function isRetryableStatus(status) {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+export async function retryTransient(
+  fn,
+  {
+    attempts = 5,
+    baseDelayMs = 2000,
+    maxDelayMs = 15_000,
+    shouldRetry = () => true,
+    onRetry = () => {},
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  } = {},
+) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts || !shouldRetry(error, attempt)) throw error;
+      const delayMs = Math.min(maxDelayMs, baseDelayMs * attempt);
+      onRetry(error, attempt, delayMs);
+      await sleep(delayMs);
+    }
+  }
+  throw lastError;
+}

@@ -16,6 +16,8 @@ import {
   validateVersions,
   changelogEntry,
   publishInOrder,
+  isRetryableStatus,
+  retryTransient,
 } from "./release-model.mjs";
 
 const packages = releasePackages();
@@ -50,17 +52,57 @@ if (
   throw new Error("Merge the version PR before publishing pending changesets");
 
 const registry = "https://registry.npmjs.org";
-async function json(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(30_000),
-    headers: { "cache-control": "no-cache" },
-  });
+class HttpError extends Error {
+  constructor(url, status) {
+    super(`${url}: HTTP ${status}`);
+    this.status = status;
+  }
+}
+const isRetryableError = (error) =>
+  error instanceof HttpError
+    ? isRetryableStatus(error.status)
+    : error instanceof TypeError ||
+      error?.name === "TimeoutError" ||
+      error?.name === "AbortError";
+
+async function fetchWithRetry(url, init = {}) {
+  return retryTransient(
+    async () => {
+      const response = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(30_000),
+        headers: { "cache-control": "no-cache", ...(init.headers ?? {}) },
+      });
+      if (isRetryableStatus(response.status)) {
+        throw new HttpError(url, response.status);
+      }
+      return response;
+    },
+    {
+      attempts: 5,
+      baseDelayMs: 2000,
+      shouldRetry: isRetryableError,
+      sleep,
+      onRetry: (error, attempt, delayMs) =>
+        console.log(
+          `Transient error fetching ${url} (${error.message}); retrying in ${delayMs}ms (${attempt}/5)`,
+        ),
+    },
+  );
+}
+
+async function json(url, headers = {}) {
+  const response = await fetchWithRetry(url, { headers });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  if (!response.ok) throw new HttpError(url, response.status);
   return response.json();
 }
 const metadata = (p) =>
   json(`${registry}/${encodeURIComponent(p.name)}/${p.version}`);
+const packument = (p) =>
+  json(`${registry}/${encodeURIComponent(p.name)}`, {
+    accept: "application/vnd.npm.install-v1+json",
+  });
 const current = await Promise.all(packages.map(metadata));
 const notes = packages.map((p) => {
   const file = `${p.path}/CHANGELOG.md`;
@@ -114,18 +156,26 @@ await publishInOrder(packages, {
     ]),
   wait: async (p) => {
     for (let attempt = 0; attempt < 60; attempt++) {
-      const data = await metadata(p);
-      if (data?.dist?.tarball) {
-        const response = await fetch(data.dist.tarball, {
-          method: "HEAD",
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (response.ok) {
-          console.log(`${p.name}@${version} is available`);
-          return;
+      try {
+        const [data, index] = await Promise.all([metadata(p), packument(p)]);
+        const indexed = Boolean(index?.versions?.[p.version]);
+        if (data?.dist?.tarball && indexed) {
+          const response = await fetchWithRetry(data.dist.tarball, {
+            method: "HEAD",
+          });
+          if (response.ok) {
+            console.log(`${p.name}@${version} is available`);
+            return;
+          }
+          if (response.status !== 404) {
+            throw new HttpError(data.dist.tarball, response.status);
+          }
         }
-        if (response.status !== 404)
-          throw new Error(`Tarball check: HTTP ${response.status}`);
+      } catch (error) {
+        if (!isRetryableError(error)) throw error;
+        console.log(
+          `Transient npm check error for ${p.name}@${version} (${error.message}); continuing poll`,
+        );
       }
       console.log(
         `Waiting for npm to make ${p.name}@${version} available (${attempt + 1}/60)`,
@@ -139,29 +189,45 @@ await publishInOrder(packages, {
 });
 const temp = mkdtempSync(join(tmpdir(), "mofli-release-"));
 try {
-  run(
-    "npm",
-    [
-      "exec",
-      "--yes",
-      `--registry=${registry}`,
-      `--package=@mofli/studio@${version}`,
-      "--",
-      "mofli",
-      "--help",
-    ],
-    { cwd: temp },
+  await retryTransient(
+    async (attempt) => {
+      const cacheDir = join(temp, `npm-cache-${attempt}`);
+      run(
+        "npm",
+        [
+          "exec",
+          "--yes",
+          `--registry=${registry}`,
+          `--cache=${cacheDir}`,
+          "--prefer-online",
+          `--package=@mofli/studio@${version}`,
+          "--",
+          "mofli",
+          "--help",
+        ],
+        { cwd: temp },
+      );
+    },
+    {
+      attempts: 6,
+      baseDelayMs: 5000,
+      maxDelayMs: 15_000,
+      sleep,
+      onRetry: (_error, attempt, delayMs) =>
+        console.log(
+          `npm exec smoke check for @mofli/studio@${version} failed (CDN edge may still be syncing); retrying in ${delayMs}ms (${attempt}/6)`,
+        ),
+    },
   );
   const tag = `v${version}`;
   // An API 404 means absent; authentication/network failures must stop the run.
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `https://api.github.com/repos/iHeyTang/Mofli/releases/tags/${tag}`,
     {
       headers: {
         Authorization: `Bearer ${process.env.GH_TOKEN}`,
         Accept: "application/vnd.github+json",
       },
-      signal: AbortSignal.timeout(30_000),
     },
   );
   if (response.status === 404) {
