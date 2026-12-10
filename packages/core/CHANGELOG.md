@@ -1,5 +1,14 @@
 # @mofli/core
 
+## 0.4.1
+
+### Patch Changes
+
+- Fix Safari / macOS WKWebView surface mirror alignment under CSS transforms and global canvas styles:
+
+  - **@mofli/core**: Convert `syncWebKitMirrors` measurements from screen-space `getBoundingClientRect()` back into the host container's untransformed local padding-box CSS pixels (`hostRect / offsetWidth` & `offsetHeight`, subtracting `clientLeft` / `clientTop`), preventing double-scaled offset misalignment whenever the host or any ancestor applies `transform: scale(...)` or CSS `zoom`. Isolate mirror `<canvas>` sizing from global `canvas { max-width: 100%; height: auto }` resets, and preserve crisp first-frame canvas resolution during scale-in animations.
+  - **@mofli/grove** & **@mofli/studio**: Synchronize release version with `@mofli/core@0.4.1`.
+
 ## 0.4.0
 
 ### Minor Changes
