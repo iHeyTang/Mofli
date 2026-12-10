@@ -258,19 +258,32 @@ export function createSvgRenderer(
     const svgRect = svg.getBoundingClientRect();
     const hostRect = container.getBoundingClientRect();
     const hasPixels =
-      svgRect.width > 0 &&
-      svgRect.height > 0 &&
-      hostRect.width > 0 &&
-      hostRect.height > 0;
+      svgRect.width > 0.5 &&
+      svgRect.height > 0.5 &&
+      hostRect.width > 0.5 &&
+      hostRect.height > 0.5;
+    // Convert screen-space getBoundingClientRect() measurements back into container's
+    // untransformed local padding-box CSS pixels so ancestor/container CSS transform: scale(...)
+    // or zoom is never applied twice to the absolutely positioned mirror canvases.
+    const hostOffsetW = container.offsetWidth;
+    const hostOffsetH = container.offsetHeight;
+    const hostScaleX =
+      hasPixels && hostOffsetW > 0 ? hostRect.width / hostOffsetW : 1;
+    const hostScaleY =
+      hasPixels && hostOffsetH > 0 ? hostRect.height / hostOffsetH : 1;
+    const svgW = hasPixels ? svgRect.width / hostScaleX : 0;
+    const svgH = hasPixels ? svgRect.height / hostScaleY : 0;
+    const svgLeft = hasPixels
+      ? (svgRect.left - hostRect.left) / hostScaleX - (container.clientLeft || 0)
+      : 0;
+    const svgTop = hasPixels
+      ? (svgRect.top - hostRect.top) / hostScaleY - (container.clientTop || 0)
+      : 0;
     const scale = hasPixels
-      ? Math.min(svgRect.width / viewBox.width, svgRect.height / viewBox.height)
+      ? Math.min(svgW / viewBox.width, svgH / viewBox.height)
       : 0;
-    const ox = hasPixels
-      ? svgRect.left - hostRect.left + (svgRect.width - viewBox.width * scale) / 2
-      : 0;
-    const oy = hasPixels
-      ? svgRect.top - hostRect.top + (svgRect.height - viewBox.height * scale) / 2
-      : 0;
+    const ox = hasPixels ? svgLeft + (svgW - viewBox.width * scale) / 2 : 0;
+    const oy = hasPixels ? svgTop + (svgH - viewBox.height * scale) / 2 : 0;
 
     const layers: [GpuSlot, number, string, boolean][] = [
       [behindSlot, 0, "behind", active.behind],
@@ -294,7 +307,7 @@ export function createSvgRenderer(
       if (!slot.mirror) {
         const canvas = document.createElement("canvas");
         canvas.setAttribute("data-mofli-surface-mirror", name);
-        canvas.style.cssText = `position:absolute;display:none;pointer-events:none;z-index:${zIndex};`;
+        canvas.style.cssText = `position:absolute;display:none;pointer-events:none;margin:0;padding:0;border:0;max-width:none;max-height:none;box-sizing:content-box;z-index:${zIndex};`;
         if (zIndex < 2) container.insertBefore(canvas, svg);
         else container.append(canvas);
         slot.mirror = canvas;
@@ -341,7 +354,21 @@ export function createSvgRenderer(
     }
     if (cachedCssSide <= 0) {
       const rect = svg.getBoundingClientRect();
-      cachedCssSide = Math.max(rect.width, rect.height);
+      const hostRect = container.getBoundingClientRect();
+      const sx =
+        container.offsetWidth > 0 && hostRect.width > 0
+          ? hostRect.width / container.offsetWidth
+          : 1;
+      const sy =
+        container.offsetHeight > 0 && hostRect.height > 0
+          ? hostRect.height / container.offsetHeight
+          : 1;
+      cachedCssSide = Math.max(
+        rect.width,
+        rect.height,
+        rect.width / sx,
+        rect.height / sy,
+      );
     }
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const targetPx =

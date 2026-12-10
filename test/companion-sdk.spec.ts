@@ -301,3 +301,121 @@ test("bindDomActivity password privacy and createSvgRenderer webkitMirror work i
   expect(result.mirrorsAfterDestroy).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test("createSvgRenderer webkitMirror aligns with SVG screen geometry under ancestor/host CSS transform scale, border, padding, and global canvas resets", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/reference.html");
+  const root = process.cwd();
+
+  const cases = await page.evaluate(async (root) => {
+    const { PetEngine, composeAttachments } = await import(
+      "/@fs" + root + "/packages/core/src/index.ts"
+    );
+    const { createSvgRenderer } = await import(
+      "/@fs" + root + "/packages/core/src/browser.ts"
+    );
+    const { bloubRig, doughSkin, parts } = await import(
+      "/@fs" + root + "/packages/grove/src/index.ts"
+    );
+    const catEars = parts.find(
+      (p: { attachment: { id: string } }) => p.attachment.id === "cat-ears",
+    )!.attachment;
+
+    // Inject Tailwind-style global canvas reset to verify mirror canvas is immune to max-width clamping
+    const style = document.createElement("style");
+    style.textContent = "canvas { max-width: 100%; height: auto; }";
+    document.head.append(style);
+
+    const skin = {
+      ...doughSkin,
+      variants: { ...(doughSkin.variants ?? {}), material: "fluffy", hands: "paws" },
+    };
+    const engine = new PetEngine(bloubRig, skin, { pose: { state: 0 } });
+    const frame = composeAttachments(
+      engine.sample(0.5),
+      [{ id: "ears", attachment: catEars }],
+      0.5,
+    );
+
+    const scenarios = [
+      {
+        name: "ancestor-scale-0.6",
+        wrapperCss: "position:fixed;left:40px;top:40px;transform:scale(0.6);transform-origin:top left;",
+        hostCss: "width:280px;height:280px;position:relative;",
+      },
+      {
+        name: "host-scale-1.35-border-padding-nonsquare",
+        wrapperCss: "position:fixed;left:40px;top:40px;",
+        hostCss:
+          "width:360px;height:240px;padding:16px;border:6px solid #000;box-sizing:content-box;position:relative;transform:scale(1.35);transform-origin:top left;",
+      },
+      {
+        name: "ancestor-nonuniform-scale",
+        wrapperCss: "position:fixed;left:60px;top:60px;transform:scale(0.7, 1.15);transform-origin:top left;",
+        hostCss: "width:300px;height:300px;position:relative;",
+      },
+    ];
+
+    const results: {
+      name: string;
+      mirrorCount: number;
+      maxErrorPx: number;
+      details: Record<string, number>;
+    }[] = [];
+
+    for (const sc of scenarios) {
+      const wrapper = document.createElement("div");
+      wrapper.style.cssText = sc.wrapperCss;
+      const host = document.createElement("div");
+      host.style.cssText = sc.hostCss;
+      wrapper.append(host);
+      document.body.append(wrapper);
+
+      const renderer = createSvgRenderer(host, {
+        surfaceMode: "canvas",
+        webkitMirror: true,
+      });
+      renderer.svg.style.width = "100%";
+      renderer.svg.style.height = "100%";
+      renderer.svg.style.display = "block";
+      renderer.render(frame);
+
+      const ctm = renderer.svg.getScreenCTM()!;
+      const bodyFo = renderer.svg.querySelector<SVGForeignObjectElement>("[data-mofli-surface]")!;
+      const bodyMirror = host.querySelector<HTMLCanvasElement>('canvas[data-mofli-surface-mirror="body"]')!;
+      const x = Number(bodyFo.getAttribute("x"));
+      const y = Number(bodyFo.getAttribute("y"));
+      const w = Number(bodyFo.getAttribute("width"));
+      const h = Number(bodyFo.getAttribute("height"));
+      const p0 = new DOMPoint(x, y).matrixTransform(ctm);
+      const p1 = new DOMPoint(x + w, y + h).matrixTransform(ctm);
+      const mr = bodyMirror.getBoundingClientRect();
+
+      const dl = Math.abs(mr.left - p0.x);
+      const dt = Math.abs(mr.top - p0.y);
+      const dw = Math.abs(mr.width - (p1.x - p0.x));
+      const dh = Math.abs(mr.height - (p1.y - p0.y));
+      results.push({
+        name: sc.name,
+        mirrorCount: host.querySelectorAll("canvas[data-mofli-surface-mirror]").length,
+        maxErrorPx: Math.max(dl, dt, dw, dh),
+        details: { dl, dt, dw, dh, mrW: mr.width, expW: p1.x - p0.x },
+      });
+
+      renderer.destroy();
+      wrapper.remove();
+    }
+
+    style.remove();
+    return results;
+  }, root);
+
+  for (const r of cases) {
+    expect(r.mirrorCount, `${r.name} mounts mirror canvas`).toBeGreaterThanOrEqual(1);
+    expect(r.maxErrorPx, `${r.name} sub-pixel alignment (${JSON.stringify(r.details)})`).toBeLessThan(1.0);
+  }
+  expect(errors).toEqual([]);
+});
