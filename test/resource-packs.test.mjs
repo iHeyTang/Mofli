@@ -38,7 +38,7 @@ test("one mixed pack registers multiple rigs, skins and accessories and renders 
   const r = collectResourcePacks([mixed]);
   assert.equal(r.rigs.length, 2);
   assert.equal(r.skins.length, 2);
-  assert.equal(r.attachments.length, 46);
+  assert.equal(r.attachments.length, 53);
   const registry = new PetRegistry().registerPacks(mixed);
   const pet2d = registry.create({
     version: 1,
@@ -88,11 +88,11 @@ test("cross-pack skin bindings are independent of package order and fail atomica
     /Duplicate pack/,
   );
 });
-test("all forty-six bundled accessory definitions roundtrip as pure JSON and resolve numeric animation channels", async () => {
+test("all fifty-three bundled accessory definitions roundtrip as pure JSON and resolve numeric animation channels", async () => {
   const entries = readdirSync("packages/grove/src/accessories");
   assert.deepEqual(entries.filter(file => file.endsWith(".ts")), ["index.ts"]);
   const files = entries.filter(file => file.endsWith(".json"));
-  assert.equal(files.length, 46);
+  assert.equal(files.length, 53);
   for (const file of files) {
     const { name, ...definition } = JSON.parse(
       readFileSync("packages/grove/src/accessories/" + file),

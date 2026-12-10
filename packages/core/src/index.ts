@@ -6,7 +6,40 @@ export type {AttachmentSolid,AttachmentFace} from './attachment-solids.js';
 export {defineAttachment,renderAttachmentScene,attachmentSceneBuilder,type AttachmentDefinition,type AttachmentScene,type AttachmentNode,type AttachmentNodeAttrs,type AttachmentPoint,type AttachmentMotion,type AttachmentMesh,type AttachmentGeometry,type AttachmentSceneInput} from './attachment-scene.js';
 export {PetRegistry,type PetConfig} from "./pet-config.js";
 export {headMounts,headMountCapabilities,type HeadMountInput} from "./mount-space.js";
-export {composeAttachments,contourMounts,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type VolumeMount,type AttachmentContext} from "./attachments.js";
+export {Spring1D,Spring2D,SecondaryMotionSolver,ZERO_DYNAMICS,type SpringConfig,type MountDynamics,type MountDynamicsMap} from './springs.js';
+export {PettingDetector,type PettingSample} from './petting.js';
+import {
+  InputActivityTracker,
+  IDLE_INPUT_ACTIVITY,
+  type InputActivityState,
+  type FloatingKeyState,
+  type InputHandSide,
+  type KeyAccent,
+  type PointerButton,
+  type HandActivityMode,
+  type HandActivityState,
+  type HandZoneTarget,
+  type HandPoseGuide,
+  type KeyInputSignal,
+  type PointerInputSignal,
+} from './activity.js';
+export {
+  InputActivityTracker,
+  IDLE_INPUT_ACTIVITY,
+  type InputActivityState,
+  type FloatingKeyState,
+  type InputHandSide,
+  type KeyAccent,
+  type PointerButton,
+  type HandActivityMode,
+  type HandActivityState,
+  type HandZoneTarget,
+  type HandPoseGuide,
+  type KeyInputSignal,
+  type PointerInputSignal,
+};
+export {AGENT_STATES,agentStateProfile,createAgentAdapter,type AgentState,type AgentStateProfile,type AgentPetTarget,type AgentAdapter} from './agent.js';
+export {composeAttachments,contourMounts,resolveAttachmentColor,resolveHandGuide,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type VolumeMount,type AttachmentContext,type AttachmentPalette} from "./attachments.js";
 import type { SvgResource } from "./resources.js";
 export type { SvgResource } from "./resources.js";
 import type { Affine2D, Vec3 } from "./bindings.js";
@@ -41,6 +74,35 @@ export const protocolVersion = 1 as const;
 export type Point = { x: number; y: number };
 export type Activity = "idle" | "working" | "waiting" | "success";
 export type Mood = "calm" | "curious" | "happy";
+export type SemanticIntent =
+  | "idle"
+  | "thinking"
+  | "working"
+  | "speaking"
+  | "success"
+  | "alert"
+  | "sleep"
+  | "happy"
+  | "curious"
+  | "startled";
+export const SEMANTIC_INTENTS: readonly SemanticIntent[] = [
+  "idle",
+  "thinking",
+  "working",
+  "speaking",
+  "success",
+  "alert",
+  "sleep",
+  "happy",
+  "curious",
+  "startled",
+] as const;
+export interface AudioSignal {
+  /** Normalized loudness envelope in [0, 1]. */
+  level: number;
+  /** Normalized speech/beat transient pulse in [0, 1]. */
+  pulse: number;
+}
 export interface SurfaceMark {
   id: string;
   slot: string;
@@ -81,10 +143,30 @@ export interface PetState {
   pressed: boolean;
   reactionAt: number;
   click?: ClickReaction;
+  /** Smooth petting comfort intensity (0..1) from continuous stroking. */
+  petting: number;
+  /** Optional normalized head-local point where the pet is being stroked. */
+  pettingPoint?: Point;
+  /** Smooth sleepiness (0..1) from idle-to-doze rhythm or explicit sleep intent. */
+  sleepiness: number;
+  /** Active high-level semantic intent, if any. */
+  intent?: SemanticIntent;
+  /** Timestamp when the active intent started. */
+  intentAt: number;
+  /** Elapsed seconds since the active intent started (0 when no intent). */
+  intentElapsed: number;
+  /** Real-time normalized voice/audio signal (0..1). */
+  audio: AudioSignal;
+  /** Optional privacy-safe real-time input activity kinematics (keys, external pointer, privacy shield). */
+  input?: InputActivityState;
+  /** Optional declarative hand placement guide from the active interactive prop. */
+  handGuide?: HandPoseGuide;
 }
 export interface Shape {
   mask?: string;
   paint?: { fill?: string; stroke?: string };
+  /** Opt out of host body GPU surface shading (e.g. hard-surface desk props). */
+  surface?: "auto" | "none";
   /** Typed local-to-scene transform. Raw SVG transform strings are not accepted. */
   transform?: Affine2D;
   id: string;
@@ -120,14 +202,21 @@ export interface SurfaceMaterial {
   eyes: readonly SurfaceEye[];
   replaceShapeId: string;
   paperShapeId?: string;
+  /** Mask id identifying body-surface decal attachments to dye directly into the material. */
+  decalMaskId?: string;
 }
 export interface Frame {
   hitArea?: HitArea;
   mounts?: import("./attachments.js").MountFrames;
   slots?: Record<string,number>;
+  slotMasks?: Record<string,string>;
   palette?: { ink: string; paper: string };
   resources?: SvgResource[];
   surface?: SurfaceMaterial;
+  /** Optional privacy-safe real-time input activity state forwarded to reactive attachments. */
+  input?: Readonly<InputActivityState>;
+  /** Optional real-time voice/audio loudness & pulse forwarded to reactive attachments (e.g. desk mic, synth). */
+  audio?: Readonly<AudioSignal>;
   viewBox?: { x: number; y: number; width: number; height: number };
   shapes: Shape[];
   anchors: Point[];
@@ -324,11 +413,33 @@ export type PetEvent =
   | { type: "look" | "drag"; value: Point }
   | { type: "press"; value: boolean }
   | { type: "tap"; hit?: ClickHit; at?: number; choice?: number }
-  | { type: "hover"; value: boolean };
+  | { type: "hover"; value: boolean }
+  | { type: "pet"; intensity: number; point?: Point }
+  | { type: "react"; intent: SemanticIntent; duration?: number }
+  | { type: "audio"; level: number; pulse?: number }
+  | {
+      type: "input.key";
+      hand: InputHandSide;
+      pos?: Point;
+      accent?: KeyAccent;
+      pressed?: boolean;
+      label?: string;
+    }
+  | {
+      type: "input.pointer";
+      point: Point;
+      button?: PointerButton;
+      pressed?: boolean;
+      scroll?: number;
+    }
+  | { type: "privacy"; active: boolean }
+  | { type: "wake" };
 export interface EngineOptions {
   transitionDuration?: number;
   rigConfig?: RigConfig;
   pose?: RigPose;
+  /** Seconds of inactivity before gently dozing off. 0 (default) keeps raw PetEngine deterministic. */
+  idleDozeAfter?: number;
 }
 export class PetEngine {
   private clicks = new ClickTracker();
@@ -395,7 +506,26 @@ export class PetEngine {
     drag: { x: 0, y: 0 },
     pressed: false,
     reactionAt: -100,
+    petting: 0,
+    sleepiness: 0,
+    intentAt: -100,
+    intentElapsed: 0,
+    audio: { level: 0, pulse: 0 },
   };
+  private idleDozeAfter = 0;
+  private lastActiveAt = 0;
+  private pettingPeak = 0;
+  private pettingAt = -100;
+  private activeIntent: { name: SemanticIntent; at: number; duration?: number } | null = null;
+  private audioSample: AudioSignal = { level: 0, pulse: 0 };
+  private audioAt = -100;
+  private activityTracker = new InputActivityTracker();
+  private handGuide: HandPoseGuide | undefined;
+  private pettingAtTime(time: number): number {
+    if (this.pettingPeak <= 0 || time < this.pettingAt) return 0;
+    const v = this.pettingPeak * Math.exp(-(time - this.pettingAt) * 1.15);
+    return v < 0.01 ? 0 : clamp(v, 0, 1);
+  }
   private skin: RigBinding;
   private rigConfig: RigConfig;
   private pose: RigPose;
@@ -413,6 +543,9 @@ export class PetEngine {
       this.duration > 2
     )
       throw new Error("Transition duration must be 0–2 seconds");
+    this.idleDozeAfter = options.idleDozeAfter ?? 0;
+    if (!Number.isFinite(this.idleDozeAfter) || this.idleDozeAfter < 0)
+      throw new Error("idleDozeAfter must be finite and non-negative");
     const validSkin = validateSkin(skin, rig);
     this.rigConfig = validateRigConfig(
       { ...validSkin.rigConfig, ...options.rigConfig },
@@ -424,6 +557,24 @@ export class PetEngine {
       parameters: { ...this.rigConfig, ...this.pose },
     };
     this.prepared = rig.prepare?.(structuredClone(this.skin));
+  }
+  /** Set a high-level semantic companion intent (rig-agnostic). */
+  react(intent: SemanticIntent, time = this.lastEventTime, duration?: number) {
+    this.handle({ type: "react", intent, duration }, time);
+  }
+  /** Configure inactivity auto-doze threshold in seconds (0 disables auto-doze). */
+  setIdleDozeAfter(seconds: number, time = this.lastEventTime) {
+    if (!Number.isFinite(seconds) || seconds < 0)
+      throw new Error("idleDozeAfter must be finite and non-negative");
+    this.idleDozeAfter = seconds;
+    this.lastActiveAt = Math.max(this.lastActiveAt, time);
+  }
+  /** Set or clear the declarative prop HandPoseGuide so articulated hands adapt to worn props. */
+  setHandGuide(guide: HandPoseGuide | null | undefined) {
+    this.handGuide = guide ? structuredClone(guide) : undefined;
+  }
+  getHandGuide(): HandPoseGuide | undefined {
+    return this.handGuide ? structuredClone(this.handGuide) : undefined;
   }
   setSkin(
     skin: unknown,
@@ -507,19 +658,137 @@ export class PetEngine {
   }
   handle(event: PetEvent, time: number) {
     this.assertTime(time);
+    const wakeUp = () => {
+      this.lastActiveAt = time;
+      if (this.activeIntent?.name === "sleep") {
+        this.begin(time);
+        this.activeIntent = null;
+      }
+    };
     if (event.type === "look" || event.type === "drag") {
       if (!Number.isFinite(event.value.x) || !Number.isFinite(event.value.y))
         return;
+      const nx = clamp(event.value.x),
+        ny = clamp(event.value.y);
+      const moved =
+        Math.hypot(nx - this.state[event.type].x, ny - this.state[event.type].y) >
+        0.015;
       if (event.type === "look") {
         this.focus(true, time);
         this.gaze = { from: this.lookAt(time), at: time };
+        if (moved) wakeUp();
+      } else if (Math.hypot(nx, ny) > 0.015 || moved) {
+        wakeUp();
       }
-      this.state[event.type] = {
-        x: clamp(event.value.x),
-        y: clamp(event.value.y),
-      };
-    } else if (event.type === "hover") this.focus(event.value, time);
-    else if (event.type === "tap") {
+      this.state[event.type] = { x: nx, y: ny };
+    } else if (event.type === "hover") {
+      this.focus(event.value, time);
+      if (event.value) wakeUp();
+    } else if (event.type === "wake") {
+      wakeUp();
+    } else if (event.type === "pet") {
+      if (!Number.isFinite(event.intensity) || event.intensity <= 0) return;
+      wakeUp();
+      const current = this.pettingAtTime(time);
+      this.pettingPeak = clamp(
+        Math.max(current, current + clamp(event.intensity, 0, 1) * 0.42),
+        0,
+        1,
+      );
+      this.pettingAt = time;
+      if (
+        event.point &&
+        Number.isFinite(event.point.x) &&
+        Number.isFinite(event.point.y)
+      ) {
+        this.state.pettingPoint = {
+          x: clamp(event.point.x),
+          y: clamp(event.point.y),
+        };
+      }
+    } else if (event.type === "react") {
+      if (!SEMANTIC_INTENTS.includes(event.intent))
+        throw new Error(`Invalid semantic intent: ${String(event.intent)}`);
+      if (
+        event.duration !== undefined &&
+        (!Number.isFinite(event.duration) || event.duration <= 0)
+      )
+        throw new Error("Intent duration must be finite and positive");
+      if (event.intent !== "sleep") this.lastActiveAt = time;
+      const same = this.activeIntent?.name === event.intent;
+      if (!same) this.begin(time);
+      if (event.intent === "idle") {
+        this.activeIntent = null;
+        this.state.activity = "idle";
+        this.state.mood = "calm";
+      } else {
+        this.activeIntent = {
+          name: event.intent,
+          at: time,
+          duration: event.duration,
+        };
+        if (event.intent === "working") {
+          this.state.activity = "working";
+          this.state.mood = "calm";
+        } else if (event.intent === "thinking" || event.intent === "curious") {
+          this.state.activity = "waiting";
+          this.state.mood = "curious";
+        } else if (event.intent === "speaking") {
+          this.state.activity = "working";
+          this.state.mood = "happy";
+        } else if (event.intent === "success") {
+          this.state.activity = "success";
+          this.state.mood = "happy";
+        } else if (event.intent === "happy") {
+          this.state.activity = "idle";
+          this.state.mood = "happy";
+        } else if (event.intent === "alert" || event.intent === "startled") {
+          this.state.activity = "waiting";
+          this.state.mood = "curious";
+        } else if (event.intent === "sleep") {
+          this.state.activity = "idle";
+          this.state.mood = "calm";
+        }
+      }
+    } else if (event.type === "audio") {
+      if (!Number.isFinite(event.level)) return;
+      const level = clamp(event.level, 0, 1);
+      const pulse = Number.isFinite(event.pulse)
+        ? clamp(event.pulse!, 0, 1)
+        : 0;
+      this.audioSample = { level, pulse };
+      this.audioAt = time;
+      if (level > 0.05) wakeUp();
+    } else if (event.type === "input.key") {
+      const accepted = this.activityTracker.handleKey(event, time);
+      if (accepted && event.pressed !== false) wakeUp();
+    } else if (event.type === "input.pointer") {
+      if (
+        !event.point ||
+        !Number.isFinite(event.point.x) ||
+        !Number.isFinite(event.point.y)
+      )
+        return;
+      const nx = clamp(event.point.x),
+        ny = clamp(event.point.y);
+      const moved =
+        Math.hypot(nx - this.state.look.x, ny - this.state.look.y) > 0.02;
+      this.activityTracker.handlePointer(event, time);
+      this.focus(true, time);
+      this.gaze = { from: this.lookAt(time), at: time };
+      this.state.look = { x: nx, y: ny };
+      if (
+        moved ||
+        (event.button !== undefined && event.pressed !== false) ||
+        (event.scroll !== undefined && event.scroll !== 0)
+      ) {
+        wakeUp();
+      }
+    } else if (event.type === "privacy") {
+      this.activityTracker.handlePrivacy(Boolean(event.active), time);
+      if (event.active) this.lastActiveAt = Math.max(this.lastActiveAt, time);
+    } else if (event.type === "tap") {
+      wakeUp();
       const click = this.clicks.next(event.hit ?? { region: 'body', point: {x:0,y:0} }, event.at ?? time, event.choice);
       if (!click) return;
       if (click.intense && this.state.click) {
@@ -531,6 +800,7 @@ export class PetEngine {
     else if (event.type === "activity") {
       if (!["idle", "working", "waiting", "success"].includes(event.value))
         throw new Error("Invalid activity");
+      wakeUp();
       if (this.state.activity === event.value) return;
       this.begin(time);
       this.state.activity = event.value;
@@ -539,10 +809,12 @@ export class PetEngine {
     } else if (event.type === "mood") {
       if (!["calm", "curious", "happy"].includes(event.value))
         throw new Error("Invalid mood");
+      wakeUp();
       if (this.state.mood === event.value) return;
       this.begin(time);
       this.state.mood = event.value;
     } else if (event.type === "press") {
+      wakeUp();
       if (this.state.pressed === event.value) return;
       this.begin(time);
       this.state.pressed = event.value;
@@ -561,6 +833,51 @@ export class PetEngine {
         motion,
         sampleBehavior(this.action.clip, time - this.action.at),
       );
+    const activeIntent =
+      this.activeIntent &&
+      (this.activeIntent.duration === undefined ||
+        time < this.activeIntent.at + this.activeIntent.duration)
+        ? this.activeIntent
+        : null;
+    const petting = reducedMotion ? 0 : this.pettingAtTime(time);
+    let sleepiness = 0;
+    if (activeIntent?.name === "sleep") {
+      sleepiness = reducedMotion
+        ? 1
+        : clamp((time - activeIntent.at) / 0.85, 0, 1);
+    } else if (!reducedMotion && this.idleDozeAfter > 0 && !activeIntent) {
+      const idleFor = time - this.lastActiveAt;
+      if (idleFor > this.idleDozeAfter) {
+        sleepiness = clamp((idleFor - this.idleDozeAfter) / 5.5, 0, 1);
+      }
+    }
+    let audio: AudioSignal = { level: 0, pulse: 0 };
+    if (!reducedMotion && this.audioAt >= 0 && time >= this.audioAt) {
+      const decay = Math.exp(-(time - this.audioAt) * 8);
+      if (decay > 0.01) {
+        audio = {
+          level: this.audioSample.level * decay,
+          pulse: this.audioSample.pulse * decay,
+        };
+      }
+    }
+    const input = this.activityTracker.sample(time, reducedMotion);
+    let look = reducedMotion ? this.state.look : this.lookAt(time);
+    if (!reducedMotion && input.active) {
+      if (input.privacy > 0.02) {
+        const p = input.privacy * 0.65;
+        look = {
+          x: clamp(look.x * (1 - p)),
+          y: clamp(look.y * (1 - p) + 0.24 * p),
+        };
+      } else if (input.typingEnergy > 0.04 && input.lastKeyPos) {
+        const k = clamp(input.typingEnergy * 0.42, 0, 0.42);
+        look = {
+          x: clamp(look.x * (1 - k) + input.lastKeyPos.x * 0.45 * k),
+          y: clamp(look.y * (1 - k) + (0.28 + input.lastKeyPos.y * 0.16) * k),
+        };
+      }
+    }
     return {
       time,
       skinTime: Math.max(0, time - this.skinAt),
@@ -570,7 +887,15 @@ export class PetEngine {
         attention: reducedMotion
           ? this.attention.target
           : this.attentionAt(time),
-        look: reducedMotion ? this.state.look : this.lookAt(time),
+        look,
+        petting,
+        sleepiness,
+        intent: activeIntent?.name,
+        intentAt: activeIntent ? activeIntent.at : -100,
+        intentElapsed: activeIntent ? Math.max(0, time - activeIntent.at) : 0,
+        audio,
+        ...(input.active ? { input } : {}),
+        ...(this.handGuide ? { handGuide: this.handGuide } : {}),
       },
       skin: structuredClone(this.skin),
       reducedMotion,
@@ -579,7 +904,28 @@ export class PetEngine {
     };
   }
   sample(time: number, reducedMotion = false): Frame {
-    const frame = this.rig.sample(this.sampleInput(time, reducedMotion));
+    const sampleIn = this.sampleInput(time, reducedMotion);
+    const raw = this.rig.sample(sampleIn);
+    const audioActive =
+      sampleIn.state.audio.level > 0.005 ||
+      sampleIn.state.audio.pulse > 0.005 ||
+      sampleIn.state.intent === "speaking";
+    const resolvedAudio: AudioSignal | undefined = audioActive
+      ? sampleIn.state.audio.level > 0.005 || sampleIn.state.audio.pulse > 0.005
+        ? sampleIn.state.audio
+        : {
+            level: 0.42 + 0.24 * Math.sin(time * 9.5) * Math.sin(time * 3.7),
+            pulse: Math.max(0, Math.sin(time * 11.2)) * 0.48,
+          }
+      : undefined;
+    const frame =
+      sampleIn.state.input?.active || resolvedAudio
+        ? {
+            ...raw,
+            ...(sampleIn.state.input?.active ? { input: sampleIn.state.input } : {}),
+            ...(resolvedAudio ? { audio: resolvedAudio } : {}),
+          }
+        : raw;
     if (!reducedMotion && this.transition && this.duration > 0) {
       const u = clamp((time - this.transition.at) / this.duration, 0, 1);
       return blendFrames(this.transition.from, frame, u * u * (3 - 2 * u));

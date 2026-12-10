@@ -9,6 +9,9 @@ import { bloubSkin } from '@mofli/grove/skins/bloub';
 import { hat, bow, parts as groveParts } from '@mofli/grove/accessories';
 import {
   grovePack,
+  characterPresets,
+  createCharacterPetConfig,
+  generateCharacterPetConfig,
   monochromePresets,
   createMonochromePetConfig,
   generateMonochromeAttachments,
@@ -18,23 +21,26 @@ import { extraParts } from '../apps/studio/accessories.js';
 
 const parts = [hat, bow, ...extraParts.map((p) => p.attachment)];
 
-test('monochrome 2D catalog exposes forty-six diverse accessories across eight semantic mounts', () => {
-  assert.equal(parts.length, 46);
-  assert.equal(groveParts.length, 46);
+test('2D accessory catalog exposes fifty-three accessories across nine semantic mounts including stackable surface patterns', () => {
+  assert.equal(parts.length, 53);
+  assert.equal(groveParts.length, 53);
+  assert.ok('body.pattern' in headMountCapabilities);
   assert.ok('head.sides' in headMountCapabilities);
   assert.ok('head.forehead' in headMountCapabilities);
   assert.ok('head.eyes' in headMountCapabilities);
   assert.ok('head.cheeks' in headMountCapabilities);
   assert.ok('head.mouth' in headMountCapabilities);
   assert.ok('character.orbit' in headMountCapabilities);
+  assert.equal(parts.filter((a) => a.mount === 'body.pattern').length, 5);
   assert.equal(parts.filter((a) => a.mount === 'head.crown').length, 12);
   assert.equal(parts.filter((a) => a.mount === 'head.sides').length, 8);
-  assert.equal(parts.filter((a) => a.mount === 'head.forehead').length, 3);
+  assert.equal(parts.filter((a) => a.mount === 'head.forehead').length, 4);
   assert.equal(parts.filter((a) => a.mount === 'head.eyes').length, 7);
-  assert.equal(parts.filter((a) => a.mount === 'head.cheeks').length, 3);
+  assert.equal(parts.filter((a) => a.mount === 'head.cheeks').length, 4);
   assert.equal(parts.filter((a) => a.mount === 'head.mouth').length, 4);
   assert.equal(parts.filter((a) => a.mount === 'head.lower.front').length, 6);
   assert.equal(parts.filter((a) => a.mount === 'character.orbit').length, 3);
+  assert.equal(parts.filter((a) => a.slot === 'body.surface').length, 7);
   for (const id of ['hat', 'beret', 'crown', 'halo', 'witch-hat', 'beanie', 'cap', 'chef-hat', 'straw-hat', 'headband-bow']) {
     const part = parts.find((a) => a.id === id);
     assert.ok(part?.parameters?.hoverHeight, `${id} exposes hoverHeight`);
@@ -42,7 +48,8 @@ test('monochrome 2D catalog exposes forty-six diverse accessories across eight s
   }
 });
 
-test('every monochrome accessory resolves strictly to skin ink and paper colors across skins and aspect ratios', () => {
+test('monochrome accessories resolve strictly to ink/paper and surface patterns resolve to valid face-masked hex colors', () => {
+  const hexRe = /^#[0-9a-f]{6}$/i;
   for (const skin of [doughSkin, stoneSkin, beanSkin, bloubSkin]) {
     const allowed = new Set([
       'none',
@@ -62,11 +69,19 @@ test('every monochrome accessory resolves strictly to skin ink and paper colors 
             assert.ok(!/NaN|Infinity/.test(JSON.stringify(frame)), `${skin.id}/${state}/${part.id}`);
             const ids = frame.shapes.map((s) => s.id);
             assert.equal(new Set(ids).size, ids.length);
+            const isPattern = part.slot === 'body.surface';
             for (const s of frame.shapes.filter((sh) => sh.id.startsWith('attachment-'))) {
-              if (s.attrs.fill !== undefined)
-                assert.ok(allowed.has(String(s.attrs.fill).toLowerCase()), `${part.id} fill=${s.attrs.fill}`);
-              if (s.attrs.stroke !== undefined)
-                assert.ok(allowed.has(String(s.attrs.stroke).toLowerCase()), `${part.id} stroke=${s.attrs.stroke}`);
+              if (isPattern) {
+                assert.equal(s.mask, 'face-mask', `${part.id} uses face-mask`);
+                assert.equal(s.transform, undefined, `${part.id} stays in scene space for face-mask alignment`);
+                if (s.attrs.fill !== undefined && s.attrs.fill !== 'none')
+                  assert.match(String(s.attrs.fill), hexRe, `${part.id} fill=${s.attrs.fill}`);
+              } else {
+                if (s.attrs.fill !== undefined)
+                  assert.ok(allowed.has(String(s.attrs.fill).toLowerCase()), `${part.id} fill=${s.attrs.fill}`);
+                if (s.attrs.stroke !== undefined)
+                  assert.ok(allowed.has(String(s.attrs.stroke).toLowerCase()), `${part.id} stroke=${s.attrs.stroke}`);
+              }
             }
           }
         }
@@ -75,16 +90,28 @@ test('every monochrome accessory resolves strictly to skin ink and paper colors 
   }
 });
 
-test('eight-part composition across all semantic mounts roundtrips and mount conflicts are rejected', () => {
+test('nine-part composition stacks coat pattern, forehead crescent, soft blush, and accessories cleanly', () => {
   const registry = new PetRegistry().registerRig(bloubRig);
   parts.forEach((a) => registry.registerAttachment(a));
-  const chosen = ['cat-ears', 'hat', 'forehead-star', 'monocle', 'cheek-blush', 'mustache', 'bow', 'orbit-stars'];
+  const chosen = ['belly-patch', 'cat-ears', 'hat', 'forehead-crescent', 'monocle', 'soft-blush', 'mustache', 'bow', 'orbit-stars'];
   const config = registry.export(
     new PetEngine(bloubRig, doughSkin, { pose: { state: 0 } }),
     chosen.map((id) => ({ id, type: id, version: 1 })),
   );
   const pet = registry.create(JSON.parse(JSON.stringify(config)));
-  assert.equal(pet.exportConfig().attachments.length, 8);
+  assert.equal(pet.exportConfig().attachments.length, 9);
+  const sample = pet.sample(1, true);
+  assert.ok(sample.shapes.some((s) => s.id.startsWith('attachment-belly-patch-') && s.mask === 'face-mask'));
+  assert.ok(sample.shapes.some((s) => s.id.startsWith('attachment-forehead-crescent-') && s.mask === 'face-mask'));
+  assert.ok(sample.shapes.some((s) => s.id.startsWith('attachment-soft-blush-') && s.mask === 'face-mask'));
+  assert.throws(
+    () =>
+      registry.resolve({
+        ...config,
+        attachments: [...config.attachments, { id: 'other-coat', type: 'panda-face', version: 1 }],
+      }),
+    /occupied/,
+  );
   assert.throws(
     () =>
       registry.resolve({
@@ -191,15 +218,27 @@ test('animated monochrome pieces move deterministically while anchoring their pi
   assert.equal(chainStart(0), chainStart(1.2), 'monocle chain stays locked to rim clasp pivot');
 });
 
-test('monochrome presets and seeded randomizer produce valid distinct PetConfigs', () => {
+test('character presets and seeded randomizer include curated colors and materials and produce valid distinct PetConfigs', () => {
   const registry = new PetRegistry().registerPacks(grovePack);
-  assert.ok(monochromePresets.length >= 8);
-  for (const preset of monochromePresets) {
-    const config = createMonochromePetConfig(preset);
+  assert.equal(monochromePresets, characterPresets);
+  assert.ok(characterPresets.length >= 8);
+  const presetColors = new Set();
+  const presetMaterials = new Set();
+  for (const preset of characterPresets) {
+    assert.match(preset.colors?.body ?? '', /^#[0-9a-f]{6}$/i, `${preset.id} defines a valid body color`);
+    assert.ok(preset.variants?.material, `${preset.id} defines a surface material`);
+    const config = createCharacterPetConfig(preset);
+    assert.equal(config.skin.colors.body, preset.colors.body);
+    assert.equal(config.skin.variants?.material, preset.variants.material);
     assert.deepEqual(config.pose, { state: 0, expression: -1 });
+    presetColors.add(config.skin.colors.body);
+    presetMaterials.add(config.skin.variants.material);
     const pet = registry.create(config);
     assert.ok(pet.sample(1).shapes.length > 0);
   }
+  assert.ok(presetColors.size >= 6, 'presets cover diverse curated body colors');
+  assert.ok(presetMaterials.size >= 5, 'presets cover diverse surface materials');
+  assert.deepEqual(createMonochromePetConfig(characterPresets[0]), createCharacterPetConfig(characterPresets[0]));
   const a = generateMonochromeAttachments({ seed: 42 });
   const b = generateMonochromeAttachments({ seed: 42 });
   assert.deepEqual(a, b);
@@ -209,11 +248,20 @@ test('monochrome presets and seeded randomizer produce valid distinct PetConfigs
     excludeSignature: a.map((x) => x.type).join(','),
   });
   assert.notEqual(c.map((x) => x.type).join(','), a.map((x) => x.type).join(','));
+  const randColors = new Set();
+  const randMaterials = new Set();
   for (let seed = 1; seed <= 12; seed++) {
-    const generated = generateMonochromePetConfig({ seed });
+    const generated = generateCharacterPetConfig({ seed });
     assert.deepEqual(generated.pose, { state: 0, expression: -1 });
+    assert.match(generated.skin.colors.body ?? '', /^#[0-9a-f]{6}$/i);
+    assert.ok(generated.skin.variants?.material);
+    randColors.add(generated.skin.colors.body);
+    randMaterials.add(generated.skin.variants.material);
     assert.ok(registry.create(generated).sample(1).shapes.length > 0);
   }
+  assert.ok(randColors.size >= 3, 'randomizer explores curated body colors');
+  assert.ok(randMaterials.size >= 3, 'randomizer explores curated materials');
+  assert.deepEqual(generateMonochromePetConfig({ seed: 7 }), generateCharacterPetConfig({ seed: 7 }));
 });
 
 test('paired ears have separate tangent planes with different foreshortening on a turn', () => {

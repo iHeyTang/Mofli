@@ -1,0 +1,66 @@
+{
+  "name": "Belly Patch",
+  "id": "belly-patch",
+  "mount": "body.pattern",
+  "slot": "body.surface",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "belly-halo",
+        "curveZ": -0.22,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.23 C -0.17 0.14 -0.44 0.16 -0.61 0.34 C -0.76 0.52 -0.80 0.88 -0.74 1.55 L 0.74 1.55 C 0.80 0.88 0.76 0.52 0.61 0.34 C 0.44 0.16 0.17 0.14 0 0.23 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.16
+        }
+      },
+      {
+        "id": "belly-mid",
+        "curveZ": -0.22,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.265 C -0.15 0.185 -0.40 0.20 -0.56 0.365 C -0.70 0.53 -0.74 0.86 -0.68 1.52 L 0.68 1.52 C 0.74 0.86 0.70 0.53 0.56 0.365 C 0.40 0.20 0.15 0.185 0 0.265 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.34
+        }
+      },
+      {
+        "id": "belly",
+        "curveZ": -0.22,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.295 C -0.13 0.225 -0.36 0.24 -0.51 0.395 C -0.64 0.55 -0.68 0.86 -0.62 1.50 L 0.62 1.50 C 0.68 0.86 0.64 0.55 0.51 0.395 C 0.36 0.24 0.13 0.225 0 0.295 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.96
+        }
+      },
+      {
+        "id": "belly-glow",
+        "curveZ": -0.20,
+        "fadeDepth": [0.04, 0.24],
+        "geometry": {
+          "kind": "ellipse",
+          "cx": 0,
+          "cy": 0.59,
+          "rx": 0.34,
+          "ry": 0.22
+        },
+        "attrs": {
+          "fill": "surface-cream",
+          "opacity": 0.30
+        }
+      }
+    ]
+  }
+}

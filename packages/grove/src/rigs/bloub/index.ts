@@ -10,6 +10,17 @@ import { characterProfiles } from "./character-profiles.js";
 import { renderActionCue } from "./action-cues.js";
 import { renderActionFx, type ActionFxLayer } from "./action-fx.js";
 import {
+  INTENT_TO_BLOUB_STATE,
+  renderCompanionLifeCues,
+} from "./companion-life.js";
+import {
+  HAND_VARIANTS,
+  renderPawsMount,
+  type HandVariant,
+  type PawsLayerOutput,
+} from "./paws-mount.js";
+export { HAND_VARIANTS, type HandVariant };
+import {
   BODY_MATERIALS,
   buildBodySurface,
   type BodyMaterial,
@@ -66,6 +77,7 @@ export function bloubFrame(
   cueShapes: readonly Shape[] = [],
   fx?: ActionFxLayer,
   material: BodyMaterial = "matte",
+  limbs?: PawsLayerOutput,
 ): Frame {
   const mounts=frame.mounts;
   if (eyes === "socket" || frame.eyes.some(eye=>eye.geometry))
@@ -214,10 +226,11 @@ export function bloubFrame(
       transform: [c, s, -s, c, dot.x, dot.y],
     };
   });
-  const baseShapes: Shape[] = [
+  const preSurfaceShapes: Shape[] = [
     ...arcs("back"),
     ...(fx?.behind ?? []),
     ...(frame.dotsBehind ? dots : []),
+    ...(limbs?.behind ?? []),
     {
       id: "paper-body",
       kind: "path",
@@ -236,8 +249,17 @@ export function bloubFrame(
       },
       mask: "face-mask",
     },
+  ];
+  const surfaceSlot = preSurfaceShapes.length;
+  const underHandsPrefix: Shape[] = [
+    ...preSurfaceShapes,
     ...(bodySurface?.eyeOverlays ?? []),
     ...pupils,
+  ];
+  const underHandsSlot = underHandsPrefix.length;
+  const baseShapes: Shape[] = [
+    ...underHandsPrefix,
+    ...(limbs?.front ?? []),
     ...(!frame.dotsBehind ? dots : []),
   ];
   const overlaySlot = baseShapes.length;
@@ -264,14 +286,23 @@ export function bloubFrame(
     ...(fx?.front ?? []),
     ...arcs("front"),
   ];
+  const resolvedMounts =
+    mounts && limbs?.mounts ? { ...mounts, ...limbs.mounts } : mounts;
   const result: Frame = {
     viewBox: { x: -158, y: -158, width: 316, height: 316 },
     palette: { ink, paper },
     resources,
     ...(bodySurface ? { surface: bodySurface.surface } : {}),
     shapes: [...baseShapes, ...foregroundShapes],
-    mounts,
-    slots: { "head.behind": 0, "head.overlay": overlaySlot },
+    mounts: resolvedMounts,
+    slots: {
+      "head.behind": 0,
+      "body.surface": surfaceSlot,
+      "stage.under-hands": underHandsSlot,
+      "head.overlay": overlaySlot,
+      "stage.over-hands": overlaySlot,
+    },
+    slotMasks: { "body.surface": "face-mask" },
     hitArea: headHitArea,
     anchors: [],
     bounds: { x: -158, y: -158, width: 316, height: 316 },
@@ -527,7 +558,11 @@ function playback(
 }
 export const bloubRig: Rig = {
   validateDesign:validateBloubDesign,
-  mounts: headMountCapabilities,
+  mounts: {
+    ...headMountCapabilities,
+    "hand.left": { kind: "frame", version: 1 },
+    "hand.right": { kind: "frame", version: 1 },
+  },
   id: "bloub-reference",
   version: 1,
   name: "Bloub reference",
@@ -536,6 +571,7 @@ export const bloubRig: Rig = {
     eyes: ["solid", "socket"],
     temperament: ["classic", "mellow", "spry", "steady"],
     material: BODY_MATERIALS,
+    hands: HAND_VARIANTS,
   },
   poseParameters: {
     state: { min: -1, max: SEQUENCE.length - 1, default: -1 },
@@ -545,6 +581,7 @@ export const bloubRig: Rig = {
     shape: { min: -1, max: 10, default: -1 },
     bodyWidth: { min: 0.72, max: 1.32, default: 1 },
     bodyHeight: { min: 0.72, max: 1.32, default: 1 },
+    pawSize: { min: 0.72, max: 1.32, default: 1 },
     customFace: { min: 0, max: 1, default: 0 },
     eyeWidth: { min: 0.08, max: 0.6, default: 0.186 },
     eyeHeight: { min: 0.1, max: 0.65, default: 0.412 },
@@ -631,6 +668,29 @@ export const bloubRig: Rig = {
         skin.parameters.bodyHeight ?? 1,
         sampled.mounts,
       );
+      const limbShapes = renderPawsMount({
+        enabled: skin.variants?.hands === "paws",
+        pawSize: skin.parameters.pawSize ?? 1,
+        material: (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+        time: chosen.posterTime,
+        stateId: chosen.id,
+        bodyPath: sampled.bodyPath,
+        bodyAlpha: sampled.bodyAlpha,
+        ink: skin.colors.body!,
+        paper: skin.colors.paper!,
+        mounts: sampled.mounts,
+        bodyWidth: skin.parameters.bodyWidth ?? 1,
+        bodyHeight: skin.parameters.bodyHeight ?? 1,
+        petting: 0,
+        sleepiness: chosen.id === "doze-nod" ? 1 : 0,
+        audio: { level: 0, pulse: 0 },
+        speaking: false,
+        drag: { x: 0, y: 0 },
+        reactionElapsed: -1,
+        reducedMotion: true,
+        input: state.input,
+        handGuide: state.handGuide,
+      });
       return bloubFrame(
         sampled,
         skin.colors.body!,
@@ -639,30 +699,73 @@ export const bloubRig: Rig = {
         cueShapes,
         fx,
         (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+        limbShapes,
       );
     }
-    const { engine, local } = playback(prepared as Prepared, skinTime);
+    const intentStateId =
+      state.intent && state.intent !== "idle"
+        ? INTENT_TO_BLOUB_STATE[state.intent]
+        : undefined;
+    const intentState = intentStateId
+      ? bloubStates.find((s) => s.id === intentStateId)
+      : undefined;
+    const { engine, local } = intentState
+      ? {
+          engine: configured(
+            {
+              ...skin,
+              parameters: { ...skin.parameters, state: intentState.index },
+            },
+            intentState.id,
+          ),
+          local: state.intentElapsed,
+        }
+      : playback(prepared as Prepared, skinTime);
     const selected = selectedState(skin);
-    const chosen = selected >= 0 ? bloubStates[selected] : undefined;
+    const chosen = intentState ?? (selected >= 0 ? bloubStates[selected] : undefined);
+    const speaking = state.intent === "speaking";
+    const effAudioLevel = speaking
+      ? Math.max(state.audio.level, 0.28 + 0.22 * Math.sin(time * 9.5) ** 2)
+      : state.audio.level;
     const sampled = engine.sample(local, {
       look: state.look,
       attention: state.attention,
       pressed: state.pressed,
       reaction: time - state.reactionAt,
       click: state.click,
+      petting: state.petting,
+      pettingX: state.pettingPoint?.x ?? 0,
+      sleepiness: state.sleepiness,
+      audioLevel: effAudioLevel,
+      audioPulse: state.audio.pulse,
     });
-    const cueShapes = chosen
-      ? renderActionCue(
-          chosen.id,
-          local,
-          chosen.duration,
-          skin.colors.body!,
-          skin.colors.paper!,
-          skin.parameters.bodyWidth ?? 1,
-          skin.parameters.bodyHeight ?? 1,
-          sampled.mounts,
-        )
-      : [];
+    const cueShapes = [
+      ...(chosen
+        ? renderActionCue(
+            chosen.id,
+            local,
+            chosen.duration,
+            skin.colors.body!,
+            skin.colors.paper!,
+            skin.parameters.bodyWidth ?? 1,
+            skin.parameters.bodyHeight ?? 1,
+            sampled.mounts,
+          )
+        : []),
+      ...renderCompanionLifeCues({
+        time,
+        petting: state.petting,
+        sleepiness: state.sleepiness,
+        speaking,
+        audio: state.audio,
+        ink: skin.colors.body!,
+        paper: skin.colors.paper!,
+        mounts: sampled.mounts,
+        bodyWidth: skin.parameters.bodyWidth ?? 1,
+        bodyHeight: skin.parameters.bodyHeight ?? 1,
+        suppressDozeZ: chosen?.id === "doze-nod",
+      }),
+    ];
     const fx = chosen
       ? renderActionFx(
           chosen.id,
@@ -674,6 +777,30 @@ export const bloubRig: Rig = {
           sampled.mounts,
         )
       : undefined;
+    const limbShapes = renderPawsMount({
+      enabled: skin.variants?.hands === "paws",
+      pawSize: skin.parameters.pawSize ?? 1,
+      material: (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+      time: local,
+      stateId: chosen?.id,
+      bodyPath: sampled.bodyPath,
+      bodyAlpha: sampled.bodyAlpha,
+      ink: skin.colors.body!,
+      paper: skin.colors.paper!,
+      mounts: sampled.mounts,
+      bodyWidth: skin.parameters.bodyWidth ?? 1,
+      bodyHeight: skin.parameters.bodyHeight ?? 1,
+      petting: state.petting,
+      sleepiness: state.sleepiness,
+      audio: state.audio,
+      speaking,
+      intent: state.intent,
+      drag: state.drag,
+      reactionElapsed: time - state.reactionAt,
+      reducedMotion: false,
+      input: state.input,
+      handGuide: state.handGuide,
+    });
     return bloubFrame(
       sampled,
       skin.colors.body!,
@@ -682,6 +809,7 @@ export const bloubRig: Rig = {
       cueShapes,
       fx,
       (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+      limbShapes,
     );
   },
 };

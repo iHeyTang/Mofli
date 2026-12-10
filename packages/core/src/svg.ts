@@ -114,11 +114,13 @@ function measureShapesBox(shapes: readonly Shape[], fallback: Box2D): Box2D {
 
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) return fallback;
   const pad = Math.max(24, maxStroke * 1.5 + 20);
-  // Keep square aspect so isotropic mipmap blur matches X and Y identically
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const side = Math.max(64, Math.max(maxX - minX, maxY - minY) + pad * 2);
-  return { x: cx - side / 2, y: cy - side / 2, width: side, height: side };
+  // Return raw padded bounds; callers square via unionBox(viewBox, ...) so off-center limbs don't inflate height
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: Math.max(32, maxX - minX + pad * 2),
+    height: Math.max(32, maxY - minY + pad * 2),
+  };
 }
 
 function unionBox(a: Box2D, b: Box2D): Box2D {
@@ -136,7 +138,26 @@ interface GpuSlot {
   fo: SVGForeignObjectElement | null;
   canvas: HTMLCanvasElement | null;
   img: SVGImageElement | null;
+  mirror: HTMLCanvasElement | null;
+  mirrorCtx: CanvasRenderingContext2D | null;
+  box: Box2D | null;
+  kind?: string;
 }
+
+function sameBox(a: Box2D | null, b: Box2D): boolean {
+  return (
+    a !== null &&
+    Math.abs(a.x - b.x) < 1e-3 &&
+    Math.abs(a.y - b.y) < 1e-3 &&
+    Math.abs(a.width - b.width) < 1e-3 &&
+    Math.abs(a.height - b.height) < 1e-3
+  );
+}
+
+const DEFAULT_WEBKIT = () =>
+  typeof navigator !== "undefined" &&
+  /AppleWebKit/i.test(navigator.userAgent) &&
+  !/Chrome|Chromium|Edg/i.test(navigator.userAgent);
 const allowed = new Set([
   "d",
   "fill",
@@ -161,11 +182,23 @@ const allowed = new Set([
 /** Low-level typed SVG renderer. Resource names are isolated per instance. */
 export function createSvgRenderer(
   container: HTMLElement,
-  options: { debug?: boolean; surfaceMode?: "canvas" | "image" | "none" } = {},
+  options: {
+    debug?: boolean;
+    surfaceMode?: "canvas" | "image" | "none";
+    /**
+     * Safari / macOS WKWebView mis-scales <canvas> inside SVG <foreignObject> with negative viewBox.
+     * "auto" (default) enables synchronous sibling <canvas> mirrors on WebKit engines only.
+     */
+    webkitMirror?: "auto" | boolean;
+  } = {},
 ) {
   let dead = false,
     debug = options.debug ?? false;
   const surfaceMode = options.surfaceMode ?? "canvas";
+  const useWebKitMirror =
+    surfaceMode === "canvas" &&
+    (options.webkitMirror === true ||
+      (options.webkitMirror !== false && DEFAULT_WEBKIT()));
   const prefix = "mofli-" + crypto.randomUUID();
   const localId = (name: string) =>
     prefix +
@@ -177,6 +210,16 @@ export function createSvgRenderer(
   svg.setAttribute("viewBox", "0 0 320 320");
   svg.setAttribute("role", "img");
   svg.style.overflow = "visible";
+  if (useWebKitMirror) {
+    if (
+      typeof getComputedStyle === "function" &&
+      getComputedStyle(container).position === "static"
+    ) {
+      container.style.position = "relative";
+    }
+    svg.style.position = "relative";
+    svg.style.zIndex = "2";
+  }
   const defs = document.createElementNS(NS, "defs"),
     body = document.createElementNS(NS, "g"),
     debugLayer = document.createElementNS(NS, "g");
@@ -184,9 +227,104 @@ export function createSvgRenderer(
   container.append(svg);
   const nodes = new Map<string, SVGElement>();
   let currentFrame: Frame | undefined;
-  const bodySlot: GpuSlot = { fo: null, canvas: null, img: null };
-  const behindSlot: GpuSlot = { fo: null, canvas: null, img: null };
-  const overlaySlot: GpuSlot = { fo: null, canvas: null, img: null };
+  const makeSlot = (): GpuSlot => ({
+    fo: null,
+    canvas: null,
+    img: null,
+    mirror: null,
+    mirrorCtx: null,
+    box: null,
+  });
+  const bodySlot = makeSlot();
+  const behindSlot = makeSlot();
+  const overlaySlot = makeSlot();
+  let cachedCssSide = 0;
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        cachedCssSide = Math.max(rect.width, rect.height);
+      }
+    });
+    resizeObserver.observe(svg);
+  }
+
+  function syncWebKitMirrors(
+    viewBox: Box2D,
+    active: { behind: boolean; body: boolean; overlay: boolean },
+  ) {
+    if (!useWebKitMirror) return;
+    const svgRect = svg.getBoundingClientRect();
+    const hostRect = container.getBoundingClientRect();
+    const hasPixels =
+      svgRect.width > 0 &&
+      svgRect.height > 0 &&
+      hostRect.width > 0 &&
+      hostRect.height > 0;
+    const scale = hasPixels
+      ? Math.min(svgRect.width / viewBox.width, svgRect.height / viewBox.height)
+      : 0;
+    const ox = hasPixels
+      ? svgRect.left - hostRect.left + (svgRect.width - viewBox.width * scale) / 2
+      : 0;
+    const oy = hasPixels
+      ? svgRect.top - hostRect.top + (svgRect.height - viewBox.height * scale) / 2
+      : 0;
+
+    const layers: [GpuSlot, number, string, boolean][] = [
+      [behindSlot, 0, "behind", active.behind],
+      [bodySlot, 1, "body", active.body],
+      [overlaySlot, 3, "overlay", active.overlay],
+    ];
+    for (const [slot, zIndex, name, isActive] of layers) {
+      if (
+        !isActive ||
+        !slot.fo ||
+        !slot.canvas ||
+        !slot.box ||
+        slot.canvas.width === 0 ||
+        slot.canvas.height === 0
+      ) {
+        if (slot.mirror) slot.mirror.style.display = "none";
+        continue;
+      }
+      // Hide <foreignObject> so WebKit never composites its misaligned canvas
+      if (slot.fo.style.display !== "none") slot.fo.style.display = "none";
+      if (!slot.mirror) {
+        const canvas = document.createElement("canvas");
+        canvas.setAttribute("data-mofli-surface-mirror", name);
+        canvas.style.cssText = `position:absolute;display:none;pointer-events:none;z-index:${zIndex};`;
+        if (zIndex < 2) container.insertBefore(canvas, svg);
+        else container.append(canvas);
+        slot.mirror = canvas;
+        slot.mirrorCtx = canvas.getContext("2d");
+      }
+      if (!slot.mirrorCtx) continue;
+      const b = slot.box;
+      if (hasPixels) {
+        slot.mirror.style.left = `${ox + (b.x - viewBox.x) * scale}px`;
+        slot.mirror.style.top = `${oy + (b.y - viewBox.y) * scale}px`;
+        slot.mirror.style.width = `${b.width * scale}px`;
+        slot.mirror.style.height = `${b.height * scale}px`;
+      } else {
+        slot.mirror.style.left = `${((b.x - viewBox.x) / viewBox.width) * 100}%`;
+        slot.mirror.style.top = `${((b.y - viewBox.y) / viewBox.height) * 100}%`;
+        slot.mirror.style.width = `${(b.width / viewBox.width) * 100}%`;
+        slot.mirror.style.height = `${(b.height / viewBox.height) * 100}%`;
+      }
+      slot.mirror.style.display = "block";
+      if (
+        slot.mirror.width !== slot.canvas.width ||
+        slot.mirror.height !== slot.canvas.height
+      ) {
+        slot.mirror.width = slot.canvas.width;
+        slot.mirror.height = slot.canvas.height;
+      }
+      slot.mirrorCtx.clearRect(0, 0, slot.mirror.width, slot.mirror.height);
+      slot.mirrorCtx.drawImage(slot.canvas, 0, 0);
+    }
+  }
 
   function ensureCanvas(slot: GpuSlot, kind: string, attrName: string, targetBox: Box2D) {
     if (!slot.fo || !slot.canvas) {
@@ -201,13 +339,15 @@ export function createSvgRenderer(
         "width:100%;height:100%;display:block;pointer-events:none";
       slot.fo.append(slot.canvas);
     }
-    const rect = svg.getBoundingClientRect();
+    if (cachedCssSide <= 0) {
+      const rect = svg.getBoundingClientRect();
+      cachedCssSide = Math.max(rect.width, rect.height);
+    }
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssSide = Math.max(rect.width, rect.height);
     const targetPx =
-      cssSide > 0
-        ? Math.max(160, Math.min(768, Math.round(cssSide * dpr)))
-        : 632;
+      cachedCssSide > 0
+        ? Math.max(160, Math.min(576, Math.round(cachedCssSide * dpr)))
+        : 512;
     const aspect = targetBox.width / Math.max(1e-3, targetBox.height);
     const pw = aspect >= 1 ? targetPx : Math.round(targetPx * aspect);
     const ph = aspect >= 1 ? Math.round(targetPx / aspect) : targetPx;
@@ -215,11 +355,17 @@ export function createSvgRenderer(
       slot.canvas.width = pw;
       slot.canvas.height = ph;
     }
-    slot.fo.setAttribute(attrName, kind);
-    slot.fo.setAttribute("x", String(targetBox.x));
-    slot.fo.setAttribute("y", String(targetBox.y));
-    slot.fo.setAttribute("width", String(targetBox.width));
-    slot.fo.setAttribute("height", String(targetBox.height));
+    if (slot.kind !== kind) {
+      slot.fo.setAttribute(attrName, kind);
+      slot.kind = kind;
+    }
+    if (!sameBox(slot.box, targetBox)) {
+      slot.fo.setAttribute("x", String(targetBox.x));
+      slot.fo.setAttribute("y", String(targetBox.y));
+      slot.fo.setAttribute("width", String(targetBox.width));
+      slot.fo.setAttribute("height", String(targetBox.height));
+      slot.box = targetBox;
+    }
     return { fo: slot.fo, canvas: slot.canvas };
   }
 
@@ -446,6 +592,22 @@ export function createSvgRenderer(
       : -1;
 
     if (surf && replaceIndex >= 0 && surf.alpha > 0.002) {
+      // Collect body-surface decal attachments (clipped to body & dyed directly into material)
+      const surfaceDecals: Shape[] = [];
+      const decalIds = new Set<string>();
+      if (surf.decalMaskId) {
+        for (const s of frame.shapes) {
+          if (
+            s.id.startsWith("attachment-") &&
+            s.mask === surf.decalMaskId &&
+            !s.paint
+          ) {
+            surfaceDecals.push(s);
+            decalIds.add(s.id);
+          }
+        }
+      }
+
       // Seamless organic parts (ears/horns) merge directly into the body SDF with zero z-order popping
       const mergedParts = selectSeamlessBodyParts(frame.shapes, surf);
       const mergedIds = new Set(mergedParts.map((s) => s.id));
@@ -458,7 +620,7 @@ export function createSvgRenderer(
       const overlayAccs: Shape[] = [];
       for (let i = 0; i < frame.shapes.length; i++) {
         const s = frame.shapes[i]!;
-        if (mergedIds.has(s.id)) continue;
+        if (mergedIds.has(s.id) || decalIds.has(s.id)) continue;
         if (!isShadableAccessoryShape(s, surf.color, surf.paper)) continue;
         if (i < replaceIndex) {
           behindAccs.push(s);
@@ -468,11 +630,12 @@ export function createSvgRenderer(
           lastOverlayAccId = s.id;
         }
       }
+      // Stabilize accessory GPU layer boxes against host viewBox so moving paws never thrash <foreignObject> geometry
       const overlayBox = overlayAccs.length
-        ? measureShapesBox(overlayAccs, box)
+        ? unionBox(box, measureShapesBox(overlayAccs, box))
         : undefined;
       const behindBox = behindAccs.length
-        ? measureShapesBox(behindAccs, box)
+        ? unionBox(box, measureShapesBox(behindAccs, box))
         : undefined;
 
       if (surfaceMode === "canvas") {
@@ -485,10 +648,12 @@ export function createSvgRenderer(
             mergedParts,
             overlayAccs,
             overlayBox,
+            surfaceDecals,
           )
         ) {
           surfaceNode = bodyOut.fo;
           for (const id of mergedIds) hiddenAccIds.add(id);
+          for (const id of decalIds) hiddenAccIds.add(id);
         }
         if (surfaceNode && behindAccs.length && behindBox) {
           const out = ensureCanvas(behindSlot, surf.kind, "data-mofli-surface-behind", behindBox);
@@ -512,10 +677,12 @@ export function createSvgRenderer(
           mergedParts,
           overlayAccs,
           overlayBox,
+          surfaceDecals,
         );
         if (dataUrl) {
           surfaceNode = ensureImage(bodySlot, surf.kind, "data-mofli-surface", bodyBox, dataUrl);
           for (const id of mergedIds) hiddenAccIds.add(id);
+          for (const id of decalIds) hiddenAccIds.add(id);
         }
         if (surfaceNode && behindAccs.length && behindBox) {
           const accUrl = renderAccessoriesToDataUrl(surf, behindAccs, behindBox, 896);
@@ -589,6 +756,11 @@ export function createSvgRenderer(
         node.remove();
         nodes.delete(id);
       }
+    syncWebKitMirrors(box, {
+      behind: Boolean(behindAccNode),
+      body: Boolean(surfaceNode),
+      overlay: Boolean(overlayAccNode),
+    });
     currentFrame = frame;
     debugLayer.replaceChildren();
     if (debug) renderMountDebug(debugLayer, frame);
@@ -647,10 +819,16 @@ export function createSvgRenderer(
     destroy() {
       if (dead) return;
       dead = true;
+      resizeObserver?.disconnect();
+      resizeObserver = null;
       for (const slot of [bodySlot, behindSlot, overlaySlot]) {
+        slot.mirror?.remove();
         slot.fo = null;
         slot.canvas = null;
         slot.img = null;
+        slot.mirror = null;
+        slot.mirrorCtx = null;
+        slot.box = null;
       }
       svg.remove();
       nodes.clear();

@@ -471,7 +471,7 @@ export class BotEngine {
     if (STATE_BY_ID.get(id)?.blinkIn) this.blinkAt = now
   }
 
-  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction }): BotFrame {
+  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction; petting?: number; pettingX?: number; sleepiness?: number; audioLevel?: number; audioPulse?: number }): BotFrame {
     const response = headReaction(interaction?.click, interaction?.reaction ?? -1, false);
     const R = this.scale
     const def = STATE_BY_ID.get(this.cur)!
@@ -530,22 +530,55 @@ export class BotEngine {
     gaze.yaw += response.yaw;
     gaze.pitch += response.pitch;
     gaze.roll += response.roll;
+    const petting = interaction?.petting ?? 0;
+    const sleepiness = interaction?.sleepiness ?? 0;
+    const audioLevel = interaction?.audioLevel ?? 0;
+    const audioPulse = interaction?.audioPulse ?? 0;
+    if (petting > 0.001) {
+      gaze.roll += (interaction?.pettingX ?? 0) * 8 * petting;
+      gaze.pitch += 6 * petting;
+    }
+    if (sleepiness > 0.001) {
+      gaze.pitch -= sleepiness * 15;
+      gaze.roll += sleepiness * 7 * Math.sin(now * 0.72);
+    }
+    if (audioLevel > 0.001 || audioPulse > 0.001) {
+      gaze.pitch += Math.sin(now * 10.5) * audioLevel * 6.5;
+      gaze.roll += Math.sin(now * 5.2) * audioLevel * 3.8;
+    }
     // clignement declenche par le changement d'etat, en plus du calendrier
     const forced = clamp((now - this.blinkAt) / 0.2)
     const forcedLid = forced < 1 ? Math.abs(forced * 2 - 1) : 1
-    const lid = Math.min(life.lid, forcedLid, response.lid)
+    let lid = Math.min(life.lid, forcedLid, response.lid)
+    if (sleepiness > 0.001) {
+      lid = Math.min(lid, Math.max(0.08, 1 - sleepiness * 0.9));
+    }
 
     const offX = pose.offX + life.driftX
-    const offY = pose.offY + life.driftY + response.lift
+    let offY = pose.offY + life.driftY + response.lift
+    if (petting > 0.001) offY -= petting * 0.032;
+    if (sleepiness > 0.001) offY += sleepiness * 0.055;
+    if (audioLevel > 0.001 || audioPulse > 0.001) {
+      offY -= (audioLevel * 0.055 + audioPulse * 0.05) * (0.5 + 0.5 * Math.sin(now * 13));
+    }
 
     // --- corps ------------------------------------------------------------
     const tap = !interaction?.click && interaction && interaction.reaction >= 0 && interaction.reaction < .48 ? Math.sin(Math.PI*interaction.reaction/.48)**2 : 0;
-    const squash = interaction?.click ? response.squash : tap*.1;
+    let squash = interaction?.click ? response.squash : tap*.1;
+    if (petting > 0.001) {
+      squash += petting * (0.042 + 0.02 * Math.sin(now * 24));
+    }
+    if (sleepiness > 0.001) {
+      squash += sleepiness * 0.038;
+    }
+    if (audioLevel > 0.001 || audioPulse > 0.001) {
+      squash -= (audioLevel * 0.06 + audioPulse * 0.055) * Math.sin(now * 13);
+    }
     const sil: Silhouette = {
       ...pose.sil,
       cx: pose.sil.cx + offX,
       cy: pose.sil.cy + offY,
-      sy: pose.sil.sy * life.breath
+      sy: pose.sil.sy * life.breath * (sleepiness > 0.001 ? 1 + sleepiness * 0.025 * Math.sin(now * 1.4) : 1)
     }
     sil.sx *= 1+squash;
     sil.sy *= 1-squash;
@@ -583,16 +616,20 @@ export class BotEngine {
         // Le clignement s'applique APRES tout ca : c'est un ecrasement vertical
         // a l'ecran, pas le long de l'axe de la gelule.
         const k = blinkScale(Math.min(lid, cfg.open)) * (i === 0 ? 1-tap*.9 : 1)
+        const petArc = petting > 0.22 ? Math.min(1, (petting - 0.22) / 0.5) : 0;
+        const effBend = petArc > 0 && !cfg.eyeHeart ? Math.max(cfg.bend ?? 0, 0.24 * petArc) : cfg.bend;
+        const effCurveWeight = petArc > 0 && !cfg.eyeHeart ? Math.max(cfg.curveWeight ?? (cfg.bend ? 1 : 0), petArc) : cfg.curveWeight;
+        const effH = petArc > 0 ? lerp(cfg.h, Math.max(cfg.h * 0.56, 0.14), petArc) : cfg.h;
         eyes.push({
-          ...(cfg.lid ? {lid:cfg.lid} : {}),
-          ...(expr?.character ? {geometry:{w:cfg.w*R,h:cfg.h*R,bend:(cfg.bend??0)*R,curve:cfg.curveWeight??(cfg.bend?1:0),heart:cfg.eyeHeart??0}} : {}),
+          ...(cfg.lid && petArc === 0 ? {lid:cfg.lid} : {}),
+          ...(expr?.character ? {geometry:{w:cfg.w*R,h:effH*R,bend:(effBend??0)*R,curve:effCurveWeight??(effBend?1:0),heart:cfg.eyeHeart??0}} : {}),
           ...(cfg.pupil !== undefined && cfg.pupil !== 1 ? {pupil:cfg.pupil} : {}),
           ...(cfg.pupilAlpha !== undefined && cfg.pupilAlpha !== 1 ? {pupilAlpha:cfg.pupilAlpha} : {}),
           ...(cfg.pupilX ? {pupilX:cfg.pupilX} : {}),
           ...(cfg.pupilY ? {pupilY:cfg.pupilY} : {}),
           ...(cfg.heart ? {heart:cfg.heart} : {}),
-          ...(cfg.bend || cfg.eyeHeart ? {curved:true} : {}),
-          d: cfg.eyeHeart ? pupilPath(0,0,cfg.w*R/2,cfg.h*R/2,cfg.eyeHeart) : cfg.bend ? roundedEye(cfg.w*R,cfg.h*R,cfg.bend*R) : capsulePath(cfg.w * R, cfg.h * R),
+          ...(effBend || cfg.eyeHeart ? {curved:true} : {}),
+          d: cfg.eyeHeart ? pupilPath(0,0,cfg.w*R/2,cfg.h*R/2,cfg.eyeHeart) : effBend ? roundedEye(cfg.w*R,effH*R,effBend*R) : capsulePath(cfg.w * R, effH * R),
           matrix: `matrix(${r2(ax)},${r2(ay * k)},${r2(cx2)},${r2(cy2 * k)},${r2(e.x * fit + (offX + decalage.x) * R)},${r2(e.y * fit + (offY + decalage.y) * R)})`,
           alpha: pose.eyeAlpha * clamp(e.depth / 0.12)
         })

@@ -125,12 +125,16 @@ try {
   writeFileSync(join(consumer,'smoke.mjs'),`
 import assert from 'node:assert/strict';
 import {PetEngine,PetRegistry} from '@mofli/core';
-import {grovePack,defineBloubSkin,bloubRig} from '@mofli/grove';
-assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,46);
+import {grovePack,defineBloubSkin,bloubRig,deskWorkstation,propGuitar} from '@mofli/grove';
+assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,64);
 const registry=new PetRegistry().registerPacks(grovePack);
 for(const skin of grovePack.skins)assert.ok(registry.create({version:1,skin,rigConfig:{},pose:{},attachments:[]}).sample(.75).shapes.length);
-const custom=defineBloubSkin({id:'consumer-custom',name:'Custom',colors:{body:'#567856'}});
-assert.ok(new PetEngine(bloubRig,custom).sample(0).shapes.length);
+const custom=defineBloubSkin({id:'consumer-custom',name:'Custom',colors:{body:'#567856'},variants:{hands:'paws'}});
+const pet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'desk',type:deskWorkstation.id,version:1}]});
+pet.engine.handle({type:'input.key',hand:'left',pos:{x:-0.5,y:0}},0.2);
+assert.ok(pet.sample(0.25).shapes.some(s=>s.id==='limb-left-paw'));
+const gPet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'g',type:propGuitar.id,version:1}]});
+assert.ok(gPet.sample(0.2).shapes.some(s=>s.id==='attachment-g-gt-body'));
 assert.throws(()=>import.meta.resolve('@mofli/core/rigs'));
 `);
   run(process.execPath,['smoke.mjs'],consumer);

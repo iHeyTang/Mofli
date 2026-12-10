@@ -1,0 +1,29 @@
+{
+  "name": "Soft Blush",
+  "id": "soft-blush",
+  "mount": "head.cheeks",
+  "slot": "body.surface",
+  "parameters": {
+    "size": {
+      "min": 0.6,
+      "max": 1.4,
+      "default": 1
+    }
+  },
+  "scaleParameter": "size",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      { "id": "l-1", "member": "left", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": 0.04, "cy": -0.02, "rx": 0.20, "ry": 0.122 }, "attrs": { "fill": "surface-blush", "opacity": 0.09 } },
+      { "id": "l-2", "member": "left", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": 0.04, "cy": -0.02, "rx": 0.16, "ry": 0.098 }, "attrs": { "fill": "surface-blush", "opacity": 0.12 } },
+      { "id": "l-3", "member": "left", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": 0.04, "cy": -0.02, "rx": 0.122, "ry": 0.075 }, "attrs": { "fill": "surface-blush", "opacity": 0.14 } },
+      { "id": "l-4", "member": "left", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": 0.04, "cy": -0.02, "rx": 0.086, "ry": 0.053 }, "attrs": { "fill": "surface-blush", "opacity": 0.16 } },
+      { "id": "l-5", "member": "left", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": 0.04, "cy": -0.02, "rx": 0.052, "ry": 0.032 }, "attrs": { "fill": "surface-blush", "opacity": 0.18 } },
+      { "id": "r-1", "member": "right", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": -0.04, "cy": -0.02, "rx": 0.20, "ry": 0.122 }, "attrs": { "fill": "surface-blush", "opacity": 0.09 } },
+      { "id": "r-2", "member": "right", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": -0.04, "cy": -0.02, "rx": 0.16, "ry": 0.098 }, "attrs": { "fill": "surface-blush", "opacity": 0.12 } },
+      { "id": "r-3", "member": "right", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": -0.04, "cy": -0.02, "rx": 0.122, "ry": 0.075 }, "attrs": { "fill": "surface-blush", "opacity": 0.14 } },
+      { "id": "r-4", "member": "right", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": -0.04, "cy": -0.02, "rx": 0.086, "ry": 0.053 }, "attrs": { "fill": "surface-blush", "opacity": 0.16 } },
+      { "id": "r-5", "member": "right", "surface": true, "fadeDepth": [0.06, 0.28], "geometry": { "kind": "ellipse", "cx": -0.04, "cy": -0.02, "rx": 0.052, "ry": 0.032 }, "attrs": { "fill": "surface-blush", "opacity": 0.18 } }
+    ]
+  }
+}

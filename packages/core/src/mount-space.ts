@@ -14,8 +14,8 @@ export interface HeadMountInput {
  /** Optional head-local [x, y] anchors (in radius units) for paired side attachments. */
  sideAnchors?:readonly [readonly [number,number],readonly [number,number]];
 }
-/** Semantic head-local crown and host-relative lower mount, never screen contour chasing. */
-export const headMountCapabilities = Object.fromEntries(["head.crown","head.sides","head.forehead","head.eyes","head.cheeks","head.mouth","head.lower.front","head.lower.sides","character.orbit"].map(id=>[id,{kind:"frame" as const,version:1 as const}]));
+/** Semantic head-local, host-relative, and stage-stable interactive prop mounts. */
+export const headMountCapabilities = Object.fromEntries(["body.pattern","head.crown","head.sides","head.forehead","head.eyes","head.cheeks","head.mouth","head.lower.front","head.lower.sides","character.orbit","character.prop"].map(id=>[id,{kind:"frame" as const,version:1 as const}]));
 export function headMounts(input:HeadMountInput):MountFrames {
  const {center,radius,top,bottom,gaze}=input;
  const basis=headBasis(gaze),visibility=Math.max(0,Math.min(1,input.visibility));
@@ -60,7 +60,17 @@ export function headMounts(input:HeadMountInput):MountFrames {
  const avgFit=(fitL+fitR)/2,mouthY=.32,mouthZ=Math.sqrt(1-mouthY*mouthY);
  const mouthOrigin={x:center.x+eyeOffset.x+radius*avgFit*(mouthY*basis.down[0]+mouthZ*basis.f[0]),y:center.y+eyeOffset.y+radius*avgFit*(mouthY*basis.down[1]+mouthZ*basis.f[1])};
  const mouth:MountFrames[string]={kind:'frame',version:1,visibility,surface:[0,mouthY] as const,volume:{origin:mouthOrigin,originDepth:avgFit*(mouthY*basis.down[2]+mouthZ*basis.f[2]),scale:radius,right:basis.right,down:basis.down,forward:basis.f},matrix:[radius*basis.right[0],radius*basis.right[1],radius*basis.down[0],radius*basis.down[1],mouthOrigin.x,mouthOrigin.y]};
+ // Stage-stable interactive prop mount anchored to host baseline without rotating wildly with head yaw/pitch.
+ const stageY=Math.max(bottom,center.y+radius*.78)+radius*.22;
+ const characterProp:MountFrames[string]={
+  kind:'frame',
+  version:1,
+  visibility,
+  volume:{origin:{x:center.x,y:stageY},originDepth:.45,scale:radius,right:[1,0,0],down:[0,1,0],forward:[0,0,1]},
+  matrix:[radius,0,0,radius,center.x,stageY],
+ };
  return {
+  'body.pattern':{...at(0,0,1,true),members:{left:leftEye,right:rightEye}},
   'head.sides':sides,
   'head.forehead':at(0,-Math.min(.62,top/radius*.62),Math.sqrt(1-Math.min(.62,top/radius*.62)**2),true),
   'head.eyes':eyes,
@@ -70,5 +80,6 @@ export function headMounts(input:HeadMountInput):MountFrames {
   'character.orbit':at(0,0,0),
   'head.crown':{kind:'frame',version:1,visibility,volume,matrix:[radius*basis.right[0],radius*basis.right[1],radius*basis.down[0],radius*basis.down[1],origin.x,origin.y]},
   'head.lower.front':{...at(0,lowerHeight/radius,lowerDepth/radius),matrix:[radius*basis.right[0],radius*basis.right[1],radius*basis.down[0],radius*basis.down[1],lower.x,lower.y]},
+  'character.prop':characterProp,
  };
 }

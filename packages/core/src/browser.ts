@@ -1,17 +1,63 @@
 import { PetRegistry, type PetConfig } from "./pet-config.js";
 import { composeAttachments } from "./attachments.js";
+import { SecondaryMotionSolver } from "./springs.js";
+import { PettingDetector } from "./petting.js";
+import { agentStateProfile, type AgentState } from "./agent.js";
+import {
+  createAudioReactivity,
+  type AudioReactivityController,
+  type AudioSource,
+} from "./audio.js";
+import {
+  bindDomActivity,
+  classifyKeyboardCode,
+  type DomActivityController,
+  type DomActivityOptions,
+  type DomActivityTarget,
+} from "./dom-activity.js";
 import { createSvgRenderer } from "./svg.js";
 export { createSvgRenderer } from "./svg.js";
+export {
+  bindDomActivity,
+  classifyKeyboardCode,
+  type DomActivityController,
+  type DomActivityOptions,
+  type DomActivityTarget,
+} from "./dom-activity.js";
+export {
+  createAudioReactivity,
+  type AudioReactivityController,
+  type AudioReactivityOptions,
+  type AudioSource,
+} from "./audio.js";
+export {
+  createFloatingPet,
+  type FloatingPetOptions,
+  type FloatingPetController,
+} from "./widget.js";
+export {
+  defineMofliElement,
+  type MofliPetElement,
+} from "./web-component.js";
+export {
+  createReactPet,
+  type ReactLike,
+  type MofliPetProps,
+} from "./react.js";
 import {
   PetEngine,
   clamp,
   type Rig,
   type Activity,
   type Mood,
+  type SemanticIntent,
   type Frame,
   type Behavior,
   type EngineOptions,
+  type KeyInputSignal,
+  type PointerInputSignal,
 } from "./index.js";
+export type PetController = ReturnType<typeof createPet>;
 export function createPet(
   options: {
     container: HTMLElement;
@@ -20,19 +66,26 @@ export function createPet(
     rigConfig?: EngineOptions["rigConfig"];
     pose?: EngineOptions["pose"];
     transitionDuration?: EngineOptions["transitionDuration"];
+    /** Seconds of inactivity before gently dozing off (default 18; set 0 to disable). */
+    idleDozeAfter?: number;
+    onPet?: (intensity: number) => void;
+    onTap?: () => void;
   } & (
     | { rig: Rig; skin: unknown; registry?: never; config?: never }
     | { registry: PetRegistry; config: unknown; rig?: never; skin?: never }
   ),
 ) {
   const resolved = options.registry?.resolve(options.config);
+  const idleDozeAfter = options.idleDozeAfter ?? 18;
   const engine =
     resolved?.engine ??
     new PetEngine(options.rig!, options.skin, {
       transitionDuration: options.transitionDuration,
       rigConfig: options.rigConfig,
       pose: options.pose,
+      idleDozeAfter,
     });
+  if (resolved) engine.setIdleDozeAfter(idleDozeAfter, 0);
   const renderer = createSvgRenderer(options.container, {
     debug: options.debug,
   });
@@ -56,15 +109,25 @@ export function createPet(
   let dragTarget = { x: 0, y: 0 },
     dragCurrent = { x: 0, y: 0 };
   const media = matchMedia("(prefers-reduced-motion: reduce)");
-  const draw = () => {
-    if (!dead)
-      renderer.render(
-        composeAttachments(
-          engine.sample(time, options.reducedMotion ?? media.matches),
-          resolved?.instances ?? [],
-          (options.reducedMotion ?? media.matches) ? 0 : time,
-        ),
-      );
+  const springs = new SecondaryMotionSolver();
+  const petting = new PettingDetector();
+  let audioCtrl: AudioReactivityController | null = null;
+  let lastDynamics = {};
+  const draw = (dt = 0) => {
+    if (dead) return;
+    const reduced = options.reducedMotion ?? media.matches;
+    const base = engine.sample(time, reduced);
+    if (dt > 0 || reduced) {
+      lastDynamics = springs.step(base, dt, reduced);
+    }
+    renderer.render(
+      composeAttachments(
+        base,
+        resolved?.instances ?? [],
+        reduced ? 0 : time,
+        lastDynamics,
+      ),
+    );
   };
   const tick = (ms: number) => {
     if (dead) return;
@@ -79,7 +142,7 @@ export function createPet(
         y: dragCurrent.y + (dragTarget.y - dragCurrent.y) * k,
       };
       engine.handle({ type: "drag", value: dragCurrent }, time);
-      draw();
+      draw(dt);
     }
     raf = requestAnimationFrame(tick);
   };
@@ -110,6 +173,27 @@ export function createPet(
           engine.handle({ type: "drag", value: dragCurrent }, time);
         }
       }
+      const hit = renderer.hitTest(e.clientX, e.clientY);
+      const stroke = petting.feed(
+        e.clientX,
+        e.clientY,
+        performance.now() / 1000,
+        hit?.point,
+      );
+      if (stroke) {
+        engine.handle(
+          { type: "pet", intensity: stroke.intensity, point: stroke.point },
+          time,
+        );
+        if (!(options.reducedMotion ?? media.matches)) {
+          springs.impulse(
+            stroke.point.x * 0.45,
+            0.55 * stroke.intensity,
+            stroke.point.x * 0.3,
+          );
+        }
+        options.onPet?.(stroke.intensity);
+      }
       draw();
     },
     { signal },
@@ -136,16 +220,22 @@ export function createPet(
       dragCurrent = dragTarget;
       engine.handle({ type: "drag", value: dragCurrent }, time);
     }
-    if (e.type === "pointerup" && !moved)
+    if (e.type === "pointerup" && !moved) {
+      const hit = renderer.hitTest(e.clientX, e.clientY);
       engine.handle(
         {
           type: "tap",
-          hit: renderer.hitTest(e.clientX, e.clientY),
+          hit,
           at: performance.now() / 1000,
           choice: Math.random(),
         },
         time,
       );
+      if (!(options.reducedMotion ?? media.matches)) {
+        springs.impulse((hit?.point.x ?? 0) * -1.4, 2.4, (hit?.point.x ?? 0) * 0.9);
+      }
+      options.onTap?.();
+    }
     draw();
   };
   svg.addEventListener("pointerup", release, { signal });
@@ -154,6 +244,7 @@ export function createPet(
   svg.addEventListener(
     "pointerleave",
     () => {
+      petting.reset();
       if (pointer === null) {
         engine.handle({ type: "hover", value: false }, time);
         draw();
@@ -196,6 +287,81 @@ export function createPet(
       engine.handle({ type: "mood", value }, time);
       draw();
     },
+    react(intent: SemanticIntent, duration?: number) {
+      engine.react(intent, time, duration);
+      if (!(options.reducedMotion ?? media.matches)) {
+        if (intent === "success" || intent === "happy") springs.impulse(0, 2.6, 0.7);
+        else if (intent === "startled" || intent === "alert") springs.impulse(0, -2.8, 1.2);
+      }
+      draw();
+    },
+    setAgentState(state: AgentState) {
+      const profile = agentStateProfile(state);
+      engine.react(profile.intent, time, profile.duration);
+      if (!(options.reducedMotion ?? media.matches)) {
+        if (profile.intent === "success") springs.impulse(0, 2.6, 0.7);
+        else if (profile.intent === "alert") springs.impulse(0, -2.6, 1.1);
+      }
+      draw();
+    },
+    wake() {
+      engine.handle({ type: "wake" }, time);
+      draw();
+    },
+    setAudio(level: number, pulse = 0) {
+      engine.handle({ type: "audio", level, pulse }, time);
+      if (paused) draw();
+    },
+    async connectAudio(source: AudioSource, audioContext?: AudioContext) {
+      if (!audioCtrl) {
+        audioCtrl = createAudioReactivity((level, pulse) => {
+          if (!dead) {
+            engine.handle({ type: "audio", level, pulse }, time);
+          }
+        });
+      }
+      await audioCtrl.connect(source, audioContext);
+    },
+    async connectMicrophone() {
+      if (!audioCtrl) {
+        audioCtrl = createAudioReactivity((level, pulse) => {
+          if (!dead) {
+            engine.handle({ type: "audio", level, pulse }, time);
+          }
+        });
+      }
+      await audioCtrl.connectMicrophone();
+    },
+    disconnectAudio() {
+      audioCtrl?.disconnect();
+    },
+    pet(intensity = 0.65, point = { x: 0, y: -0.35 }) {
+      engine.handle({ type: "pet", intensity, point }, time);
+      draw();
+    },
+    feedKey(signal: KeyInputSignal) {
+      engine.handle({ type: "input.key", ...signal }, time);
+      if (paused) draw();
+    },
+    feedPointer(signal: PointerInputSignal) {
+      engine.handle({ type: "input.pointer", ...signal }, time);
+      if (paused) draw();
+    },
+    setPrivacy(active: boolean) {
+      engine.handle({ type: "privacy", active }, time);
+      draw();
+    },
+    bindDomActivity(
+      bindOptions: Omit<DomActivityOptions, "getTime" | "onEvent"> = {},
+    ): DomActivityController {
+      return bindDomActivity(engine, {
+        ...bindOptions,
+        getTime: () => time,
+        onEvent: () => {
+          if (paused) draw();
+        },
+      });
+    },
     setSkin(value: unknown) {
       engine.setSkin(value, time);
       svg.setAttribute(
@@ -235,6 +401,8 @@ export function createPet(
     destroy() {
       if (dead) return;
       dead = true;
+      audioCtrl?.destroy();
+      audioCtrl = null;
       abort.abort();
       cancelAnimationFrame(raf);
       renderer.destroy();

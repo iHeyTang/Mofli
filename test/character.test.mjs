@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PetEngine, blendFrames, validateSkin } from "@mofli/core";
+import { PetEngine, blendFrames, composeAttachments, validateSkin } from "@mofli/core";
 import { bloubRig, defineBloubSkin } from "@mofli/grove/rigs/bloub";
+import {
+  belly_patch,
+  forehead_crescent,
+  hat,
+  panda_face,
+  soft_blush,
+  tabby_stripes,
+} from "@mofli/grove/accessories";
+import { propGuitar } from "@mofli/grove/desk";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import { bloubSkin } from "@mofli/grove/skins/bloub";
 
@@ -115,4 +124,79 @@ test("body material variants emit declarative GPU surface descriptors, preserve 
   assert.throws(() =>
     validateSkin({ ...doughSkin, variants: { ...doughSkin.variants, material: "invalid" } }, bloubRig),
   );
+});
+
+test("body surface slot masks stackable pattern accessories and exposes decalMaskId for tactile GPU materials", () => {
+  assert.equal("pattern" in (bloubRig.variants ?? {}), false);
+  const matteBase = new PetEngine(bloubRig, doughSkin, { pose: { state: 0 } }).sample(1, true);
+  assert.equal(matteBase.slotMasks?.["body.surface"], "face-mask");
+  assert.equal(matteBase.slots?.["body.surface"], matteBase.shapes.findIndex((s) => s.id === "ink-body") + 1);
+
+  const stacked = composeAttachments(
+    matteBase,
+    [
+      { id: "belly", attachment: belly_patch, color: "#db6795" },
+      { id: "blush", attachment: soft_blush },
+      { id: "moon", attachment: forehead_crescent, color: "#4492d6" },
+    ],
+    1,
+  );
+  const bellyShape = stacked.shapes.find((s) => s.id === "attachment-belly-belly");
+  const moonShape = stacked.shapes.find((s) => s.id === "attachment-moon-crescent");
+  assert.equal(bellyShape?.mask, "face-mask");
+  assert.equal(bellyShape?.attrs.fill, "#db6795");
+  assert.equal(moonShape?.mask, "face-mask");
+  assert.equal(moonShape?.attrs.fill, "#4492d6");
+
+  // Panda eye patches accept custom accent color while keeping warm cream face mask
+  const pandaFrame = composeAttachments(
+    matteBase,
+    [{ id: "panda", attachment: panda_face, color: "#db6795" }],
+    1,
+  );
+  const pandaFace = pandaFrame.shapes.find((s) => s.id === "attachment-panda-face");
+  const pandaEye = pandaFrame.shapes.find((s) => s.id === "attachment-panda-eye-l");
+  assert.equal(pandaFace?.mask, "face-mask");
+  assert.notEqual(pandaFace?.attrs.fill, "#db6795");
+  assert.equal(pandaEye?.attrs.fill, "#db6795");
+
+  // Tactile GPU surfaces expose decalMaskId so svg.ts routes face-masked attachment decals into the shader
+  const fluffyBase = new PetEngine(
+    bloubRig,
+    { ...doughSkin, variants: { ...doughSkin.variants, material: "fluffy" } },
+    { pose: { state: 0 } },
+  ).sample(1, true);
+  assert.equal(fluffyBase.surface?.decalMaskId, "face-mask");
+});
+
+test("composeAttachments preserves canonical slot order even when matte slots share the same insertion index", () => {
+  const matteWithPaws = new PetEngine(
+    bloubRig,
+    { ...doughSkin, variants: { ...doughSkin.variants, hands: "paws" } },
+    { pose: { state: 0 } },
+  ).sample(1, true);
+  // In matte mode with solid eyes, body.surface and stage.under-hands share the same numeric index.
+  assert.equal(
+    matteWithPaws.slots?.["body.surface"],
+    matteWithPaws.slots?.["stage.under-hands"],
+  );
+
+  // Equip overlay hat, interactive guitar prop, and blush BEFORE body pattern tabby stripes.
+  const composed = composeAttachments(
+    matteWithPaws,
+    [
+      { id: "hat", attachment: hat },
+      { id: "guitar", attachment: propGuitar },
+      { id: "blush", attachment: soft_blush },
+      { id: "tabby", attachment: tabby_stripes },
+    ],
+    1,
+  );
+  const idx = (prefix) => composed.shapes.findIndex((s) => s.id.startsWith(prefix));
+  const lastIdx = (prefix) =>
+    composed.shapes.reduce((acc, s, i) => (s.id.startsWith(prefix) ? i : acc), -1);
+
+  assert.ok(lastIdx("attachment-tabby-") < idx("attachment-blush-"), "body.pattern must render under cheek surface accents");
+  assert.ok(lastIdx("attachment-blush-") < idx("attachment-guitar-"), "body.surface must render under stage.under-hands interactive props");
+  assert.ok(lastIdx("attachment-guitar-") < idx("attachment-hat-"), "stage.under-hands props must render under head.overlay accessories");
 });

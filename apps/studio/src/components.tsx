@@ -8,13 +8,18 @@ import {
 import { Button, Slider, Label } from "@heroui/react";
 import {
   PetEngine,
+  PettingDetector,
+  SecondaryMotionSolver,
   composeAttachments,
   headMounts,
+  resolveHandGuide,
   type Attachment,
+  type MountDynamicsMap,
   type Rig,
   type Skin,
   type RigConfig,
   type RigPose,
+  type SemanticIntent,
 } from "@mofli/core";
 import { createSvgRenderer } from "@mofli/core/browser";
 import { model } from "./model.js";
@@ -55,8 +60,10 @@ export function Thumbnail({
   skin,
   config = {},
   pose = {},
+  intent,
   time = 1,
   attachment,
+  attachmentColor,
   attachments,
   accessoryOnly = false,
 }: {
@@ -64,8 +71,10 @@ export function Thumbnail({
   skin: Skin;
   config?: RigConfig;
   pose?: RigPose;
+  intent?: SemanticIntent;
   time?: number;
   attachment?: Attachment;
+  attachmentColor?: string;
   attachments?: import("@mofli/core").AttachmentInstance[];
   accessoryOnly?: boolean;
 }) {
@@ -74,9 +83,11 @@ export function Thumbnail({
     skin,
     config,
     pose,
+    intent,
     time,
     attachment?.id,
-    attachments?.map((a) => [a.id, a.attachment.id, a.parameters]),
+    attachmentColor,
+    attachments?.map((a) => [a.id, a.attachment.id, a.parameters, a.color]),
     accessoryOnly,
   ]);
   useEffect(() => {
@@ -84,12 +95,16 @@ export function Thumbnail({
     const filtered = Object.fromEntries(
       Object.entries(pose).filter(([k]) => k in (rig.poseParameters ?? {})),
     );
-    const frame = new PetEngine(rig, skin, {
+    const engine = new PetEngine(rig, skin, {
       rigConfig: config,
       pose: filtered,
-    }).sample(time, true);
+    });
+    if (intent) engine.react(intent, 0);
+    if (attachments?.length) engine.setHandGuide(resolveHandGuide(attachments));
+    const frame = engine.sample(time, !intent);
+    const isSurfaceDecal = attachment?.slot === "body.surface";
     // Catalog thumbnails use a clean upright head basis so every icon sits level regardless of skin tilt.
-    if (accessoryOnly && attachment && frame.mounts?.[attachment.mount]) {
+    if (accessoryOnly && !isSurfaceDecal && attachment && frame.mounts?.[attachment.mount]) {
       const neutral = headMounts({
         center: { x: 0, y: 0 },
         radius: 100,
@@ -119,11 +134,17 @@ export function Thumbnail({
       }
     }
     const mounted = attachment
-      ? composeAttachments(frame, [{ id: "preview", attachment }])
+      ? composeAttachments(frame, [
+          {
+            id: "preview",
+            attachment,
+            ...(attachmentColor ? { color: attachmentColor } : {}),
+          },
+        ])
       : attachments?.length
         ? composeAttachments(frame, attachments)
         : frame;
-    if (accessoryOnly) {
+    if (accessoryOnly && !isSurfaceDecal) {
       mounted.shapes = mounted.shapes.filter((s) =>
         s.id.startsWith("attachment-preview-"),
       );
@@ -144,8 +165,12 @@ export function Thumbnail({
     }
     renderer.render(mounted);
     if (accessoryOnly) {
-      const box = renderer.svg.getBBox();
-      const pad = Math.max(box.width, box.height) * 0.16 + 3;
+      const target = isSurfaceDecal
+        ? ((renderer.svg.querySelector("path") as SVGGraphicsElement | null) ??
+            renderer.svg)
+        : renderer.svg;
+      const box = target.getBBox();
+      const pad = Math.max(box.width, box.height) * (isSurfaceDecal ? 0.14 : 0.16) + 3;
       renderer.svg.setAttribute(
         "viewBox",
         `${box.x - pad} ${box.y - pad} ${box.width + pad * 2} ${box.height + pad * 2}`,
@@ -242,19 +267,47 @@ export function PetStage() {
     svg.setAttribute("aria-label", "互动宠物，点击或按 Enter 打招呼");
     let raf = 0,
       last = 0,
+      lastEngine = model.engine,
+      lastDynamics: MountDynamicsMap = {},
       pointer: { id: number; x: number; y: number; moved: boolean } | null =
         null;
+    const springs = new SecondaryMotionSolver();
+    const petting = new PettingDetector();
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const abort = new AbortController();
     const signal = abort.signal;
-    const draw = () => {
+    const draw = (dt = 0) => {
+      if (lastEngine !== model.engine) {
+        lastEngine = model.engine;
+        springs.reset();
+        lastDynamics = {};
+      }
       renderer.setDebug(model.debug);
-      renderer.render(model.frame());
+      const base = model.baseFrame();
+      const reduced = media.matches;
+      if (dt > 0 || reduced) {
+        lastDynamics = springs.step(base, dt, reduced);
+      }
+      renderer.render(
+        composeAttachments(
+          base,
+          model.attachmentInstances(),
+          model.time,
+          lastDynamics,
+        ),
+      );
     };
     const tick = (now: number) => {
-      if (model.playing && !document.hidden)
-        model.time += last ? Math.min(0.05, (now - last) / 1000) : 0;
+      const dt =
+        model.playing && !document.hidden && last
+          ? Math.min(0.05, (now - last) / 1000)
+          : 0;
+      if (dt > 0) {
+        model.time += dt;
+        model.stepPropInteraction(dt);
+      }
       last = now;
-      draw();
+      draw(dt);
       const code = document.getElementById("timecode");
       if (code)
         code.textContent = `${model.progress.toFixed(2)} / ${model.duration.toFixed(2)} s`;
@@ -295,6 +348,26 @@ export function PetStage() {
               model.time,
             );
         }
+        const hit = renderer.hitTest(e.clientX, e.clientY);
+        const stroke = petting.feed(
+          e.clientX,
+          e.clientY,
+          performance.now() / 1000,
+          hit?.point,
+        );
+        if (stroke) {
+          model.engine.handle(
+            { type: "pet", intensity: stroke.intensity, point: stroke.point },
+            model.time,
+          );
+          if (!media.matches) {
+            springs.impulse(
+              stroke.point.x * 0.45,
+              0.55 * stroke.intensity,
+              stroke.point.x * 0.3,
+            );
+          }
+        }
       },
       { signal },
     );
@@ -311,16 +384,21 @@ export function PetStage() {
     );
     const release = (e: PointerEvent) => {
       if (!pointer || e.pointerId !== pointer.id) return;
-      if (e.type === "pointerup" && !pointer.moved)
+      if (e.type === "pointerup" && !pointer.moved) {
+        const hit = renderer.hitTest(e.clientX, e.clientY);
         model.engine.handle(
           {
             type: "tap",
-            hit: renderer.hitTest(e.clientX, e.clientY),
+            hit,
             at: performance.now() / 1000,
             choice: Math.random(),
           },
           model.time,
         );
+        if (!media.matches) {
+          springs.impulse((hit?.point.x ?? 0) * -1.4, 2.4, (hit?.point.x ?? 0) * 0.9);
+        }
+      }
       model.engine.handle({ type: "drag", value: { x: 0, y: 0 } }, model.time);
       pointer = null;
       const r = surface.getBoundingClientRect();
@@ -340,6 +418,7 @@ export function PetStage() {
     surface.addEventListener(
       "pointerleave",
       () => {
+        petting.reset();
         if (!pointer)
           model.engine.handle({ type: "hover", value: false }, model.time);
       },

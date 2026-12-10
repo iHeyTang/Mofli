@@ -2,7 +2,7 @@
 
 [GitHub](https://github.com/iHeyTang/Mofli) · [Issues](https://github.com/iHeyTang/Mofli/issues)
 
-A little grove of Mofli companions: the Bloub 2D rig, four skins, and forty-six monochrome data-driven accessories, built on @mofli/core.
+A little grove of Mofli companions: the Bloub 2D rig with an optional 3D-projected paws mount, four skins, fifty-three data-driven 2D accessories (including stackable coat patterns), eleven reactive interactive stage props (`@mofli/grove/desk`), and eighteen curated color-and-material presets, built on `@mofli/core`.
 
 ## Use the collection
 
@@ -12,7 +12,7 @@ Install in your own application or resource project:
 npm install @mofli/core @mofli/grove
 ```
 
-Import grovePack (also the default export) to register the entire collection. Use rigs/bloub, skins/mofli-dough or the accessories entry to build on individual resources. All resource labels and descriptions are in English.
+Import `grovePack` (also the default export) to register the entire collection. Use `@mofli/grove/rigs/bloub`, `@mofli/grove/skins/mofli-dough`, `@mofli/grove/accessories`, or `@mofli/grove/desk` to build on individual resources. All resource labels and descriptions are in English.
 
 Mallow, Pip and Pebble use IDs mofli-dough, mofli-bean and mofli-stone.
 

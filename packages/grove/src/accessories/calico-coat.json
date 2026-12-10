@@ -1,0 +1,44 @@
+{
+  "name": "Calico Coat",
+  "id": "calico-coat",
+  "mount": "body.pattern",
+  "slot": "body.surface",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "patch-flank",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.20 0.22 C 0.34 -0.04 0.78 -0.10 1.04 0.14 C 1.18 0.36 1.08 0.72 0.76 0.80 C 0.46 0.86 0.14 0.56 0.20 0.22 Z"
+        },
+        "attrs": {
+          "fill": "surface-secondary"
+        }
+      },
+      {
+        "id": "patch-spot",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.26 -0.58 C 0.38 -0.82 0.76 -0.86 0.90 -0.62 C 0.98 -0.40 0.74 -0.24 0.50 -0.28 C 0.30 -0.32 0.18 -0.44 0.26 -0.58 Z"
+        },
+        "attrs": {
+          "fill": "surface-tertiary"
+        }
+      },
+      {
+        "id": "patch-brow",
+        "surface": true,
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.06 -0.30 C -1.08 -0.72 -0.72 -0.96 -0.30 -0.88 C -0.02 -0.80 0.02 -0.42 -0.16 -0.20 C -0.38 0.02 -0.98 -0.02 -1.06 -0.30 Z"
+        },
+        "attrs": {
+          "fill": "surface-accent"
+        }
+      }
+    ]
+  }
+}

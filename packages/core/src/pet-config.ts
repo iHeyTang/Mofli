@@ -9,6 +9,7 @@ import {
 } from "./index.js";
 import {
   composeAttachments,
+  resolveHandGuide,
   type Attachment,
   type AttachmentInstance,
 } from "./attachments.js";
@@ -22,6 +23,7 @@ export interface PetConfig {
     type: string;
     version: 1;
     parameters?: Record<string, number>;
+    color?: string;
   }[];
 }
 /** Explicit trusted implementation registry; configuration never imports code. */
@@ -102,10 +104,15 @@ export class PetRegistry {
         typeof ref !== "object" ||
         ref.version !== 1 ||
         Object.keys(ref).some(
-          (k) => !["id", "type", "version", "parameters"].includes(k),
+          (k) => !["id", "type", "version", "parameters", "color"].includes(k),
         )
       )
         throw new Error("Invalid attachment reference");
+      if (
+        ref.color !== undefined &&
+        (typeof ref.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(ref.color))
+      )
+        throw new Error("Invalid attachment color");
       const attachment = this.parts.get(ref.type);
       if (!attachment) throw new Error(`Attachment not installed: ${ref.type}`);
       return {
@@ -115,12 +122,14 @@ export class PetRegistry {
           ref.parameters === undefined
             ? undefined
             : structuredClone(ref.parameters),
+        ...(ref.color !== undefined ? { color: ref.color } : {}),
       };
     });
     const engine = new PetEngine(rig, skin, {
       rigConfig: v.rigConfig,
       pose: v.pose,
     });
+    engine.setHandGuide(resolveHandGuide(instances));
     composeAttachments(engine.sample(0, true), instances); // atomic validation, including compatibility and conflicts
     const config: PetConfig = {
       version: 1,

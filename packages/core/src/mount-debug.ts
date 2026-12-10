@@ -16,7 +16,7 @@ export function renderMountDebug(layer: SVGGElement, frame: Frame) {
   const draw = (id: string, mount: MountFrame, visibility: number) => {
     const alpha = Math.min(visibility, mount.visibility);
     if (alpha < .01) return;
-    if (mount.members) {
+    if (mount.members && !mount.surface) {
       for (const [member, child] of Object.entries(mount.members)) draw(`${id}/${member}`, child, alpha);
       return;
     }
@@ -50,7 +50,7 @@ export function renderMountDebug(layer: SVGGElement, frame: Frame) {
     if (id === 'character.orbit') path(Array.from({length:49},(_,i)=>point(Math.cos(i*Math.PI/24),Math.sin(i*Math.PI/24))), '#8472a2', '3 3');
     node(group,'circle',{cx:origin.x,cy:origin.y,r:1.8,fill:'#fdfdfb',stroke:'#466c56','stroke-width':.8});
     const left = id.endsWith('/left');
-    const label = id.replace(/^head\./, '').replace(/^character\./, '').replace('/left',' L').replace('/right',' R');
+    const label = id.replace(/^head\./, '').replace(/^character\./, '').replace(/^body\./, '').replace(/^stage\./, '').replace('/left',' L').replace('/right',' R');
     node(group,'title',{},id);
     node(group,'text',{x:origin.x+(left?-5:5),y:origin.y-7,fill:'#28332d','font-size':8,'text-anchor':left?'end':'start','font-family':'monospace',stroke:'#fdfdfb','stroke-width':1.4,'paint-order':'stroke'},label);
   };

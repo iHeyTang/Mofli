@@ -504,6 +504,8 @@ uniform vec3 uColor;
 uniform vec3 uPaper;
 uniform float uAlpha;
 uniform int uKind;
+uniform int uHasDecal;
+uniform sampler2D uDecalTex;
 uniform int uEyeCount;
 uniform vec4 uEyes[2];
 uniform vec2 uEyeAlpha;
@@ -636,8 +638,9 @@ float accessoryContactShadow(vec2 p) {
     1.0 - (sp.y - uShadowBox.y) / max(uShadowBox.w, 1.0)
   );
   if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) return 1.0;
-  float occ = textureLod(uShadowTex, suv, 2.6).a;
-  return 1.0 - occ * 0.16;
+  float tightOcc = textureLod(uShadowTex, suv, 1.6).a;
+  float softOcc = textureLod(uShadowTex, suv, 2.8).a;
+  return 1.0 - clamp(tightOcc * 0.28 + softOcc * 0.18, 0.0, 0.44);
 }
 
 void main() {
@@ -710,6 +713,33 @@ void main() {
   vec3 P_local = vec3(dot(P3, uRight), dot(P3, uDown), dot(P3, uForward));
 
   vec3 baseLin = srgbToLinear(uColor);
+  if (uHasDecal != 0) {
+    // Organic fiber-edge displacement on plush/felt so surface decal attachments dye straight into the tufts
+    vec2 furJitter = vec2(0.0);
+    if (uKind == 0) {
+      furJitter = vec2(
+        fbm3(P_local * 9.0 + vec3(1.3, 4.1, 2.7)) - 0.5,
+        fbm3(P_local * 9.0 + vec3(6.8, 2.4, 8.1)) - 0.5
+      ) * 0.011;
+    } else if (uKind == 1) {
+      furJitter = vec2(
+        fbm3(P_local * 11.0 + vec3(2.5, 6.2, 1.9)) - 0.5,
+        fbm3(P_local * 11.0 + vec3(7.1, 3.8, 5.4)) - 0.5
+      ) * 0.007;
+    }
+    vec2 duv = clamp(vUv + furJitter, vec2(0.001), vec2(0.999));
+    vec4 d0 = textureLod(uDecalTex, duv, 0.0);
+    vec4 dW = textureLod(uDecalTex, duv, 1.5);
+    float a0 = d0.a;
+    if (a0 > 0.004) {
+      vec3 colW = (dW.a > 0.004) ? clamp(dW.rgb / dW.a, 0.0, 1.0) : uColor;
+      vec3 col0 = (a0 > 0.04) ? clamp(d0.rgb / a0, 0.0, 1.0) : colW;
+      vec3 decalSrgb = mix(colW, col0, smoothstep(0.05, 0.28, a0));
+      float bodyOnly = 1.0 - smoothstep(0.15, 0.55, partInfluence);
+      float decalWeight = a0 * mix(bodyOnly, 1.0, smoothstep(0.75, 0.96, a0) * smoothstep(0.35, 0.85, qMag));
+      baseLin = mix(baseLin, srgbToLinear(decalSrgb), clamp(decalWeight, 0.0, 1.0));
+    }
+  }
   vec3 paperLin = srgbToLinear(uPaper);
   float luma = dot(baseLin, vec3(0.2126, 0.7152, 0.0722));
   float darkGuard = smoothstep(0.015, 0.22, luma);
@@ -828,6 +858,8 @@ uniform vec3 uPaper;
 uniform float uAlpha;
 uniform int uKind;
 uniform sampler2D uAccTex;
+uniform int uHasColorTex;
+uniform sampler2D uAccColorTex;
 uniform float uTexSize;
 
 ${COMMON_GLSL}
@@ -876,22 +908,22 @@ void main() {
   float nLen2 = min(0.92, dot(nXY, nXY));
   vec3 N = normalize(vec3(nXY, sqrt(max(0.08, 1.0 - nLen2))));
 
-  // Organic body-part fuzzy fur/wool rim (e.g. bear/cat/bunny/fox/floppy ears with no white border halo)
+  // Organic body-part fuzzy fur/wool rim (e.g. bear/cat/bunny/fox ears and tactile paws with no white border halo)
   float haloAlpha = 0.0;
   float isFurRim = 0.0;
-  if ((uKind == 0 || uKind == 1) && sharp.a < 0.98 && wide.b > 0.06 && paperNear < 0.05) {
+  if ((uKind == 0 || uKind == 1) && sharp.a < 0.98 && wide.b > 0.04 && paperNear < 0.05) {
     // Approximate outward distance in pixels from mid-level solid coverage
     float estDist = (0.52 - mid.b) * (uBox.z / 38.0);
-    if (estDist > -1.5 && estDist < 8.5) {
+    if (estDist > -1.5 && estDist < 9.5) {
       // Anisotropic wispy hair strands aligned along local outward direction
       vec2 tang = vec2(-outDir.y, outDir.x);
       vec2 hairUv = vec2(dot(p, tang), dot(p, outDir));
       float h1 = vnoise2(vec2(hairUv.x * 0.42, hairUv.y * 0.08) + vec2(3.7, 9.1));
       float h2 = vnoise2(vec2(hairUv.x * 0.85, hairUv.y * 0.14) + vec2(14.2, 2.8));
-      float reach = (uKind == 0) ? (2.2 + 4.4 * h1 + 1.6 * h2) : (1.2 + 2.4 * h1);
+      float reach = (uKind == 0) ? (2.6 + 4.8 * h1 + 1.8 * h2) : (1.5 + 2.6 * h1);
       float taper = 1.0 - smoothstep(-0.4, max(0.8, reach), estDist);
-      float strand = smoothstep(0.30, 0.80, h1 * 0.58 + h2 * 0.50);
-      haloAlpha = pow(taper, 1.25) * strand * ((uKind == 0) ? 0.88 : 0.64) * smoothstep(0.06, 0.28, wide.b);
+      float strand = smoothstep(0.26, 0.78, h1 * 0.58 + h2 * 0.50);
+      haloAlpha = pow(taper, 1.2) * strand * ((uKind == 0) ? 0.92 : 0.72) * smoothstep(0.04, 0.24, wide.b);
       isFurRim = smoothstep(0.0, 2.8, estDist);
     }
   }
@@ -899,13 +931,39 @@ void main() {
   float totalAlpha = max(sharp.a, haloAlpha);
   if (totalAlpha < 0.004) discard;
 
-  vec3 baseLin = srgbToLinear(uColor);
+  vec3 baseSrgb = uColor;
+  if (uHasColorTex != 0) {
+    vec4 c0 = textureLod(uAccColorTex, vUv, 0.0);
+    vec4 cW = textureLod(uAccColorTex, vUv, 2.5);
+    vec3 colW = (cW.a > 0.004) ? clamp(cW.rgb / cW.a, 0.0, 1.0) : uColor;
+    vec3 col0 = (c0.a > 0.04) ? clamp(c0.rgb / c0.a, 0.0, 1.0) : colW;
+    baseSrgb = mix(colW, col0, smoothstep(0.05, 0.28, c0.a));
+  }
+  vec3 baseLin = srgbToLinear(baseSrgb);
   vec3 paperLin = srgbToLinear(uPaper);
 
   // Depth estimate for glossy translucency inside solid accessories
   float depth = clamp(wide.b * 1.15, 0.0, 1.0);
   float detailWeight = mix(0.32, 0.96, solidness);
   vec3 inkLit = shadeMaterialLinear(uKind, N, P_local, q * 0.65, depth, baseLin, paperLin, detailWeight);
+
+  // Physically-motivated 3D Fresnel rim + top-key sheen so un-haloed plush/sculpted parts (paws, ears)
+  // read clearly even on near-black coats (#20231f) without harsh flat cartoon outlines.
+  if (paperNear < 0.05 && solidness > 0.22 && uKind != 6) {
+    float lumaAcc = dot(baseLin, vec3(0.2126, 0.7152, 0.0722));
+    float darkGuardAcc = smoothstep(0.015, 0.22, lumaAcc);
+    float fresnel = pow(1.0 - clamp(N.z, 0.0, 1.0), 1.65) * smoothstep(0.18, 0.65, solidness);
+    float topFacing = smoothstep(0.65, -0.85, outDir.y);
+    float bottomShade = smoothstep(-0.1, 0.85, outDir.y) * edgeTilt;
+    // Soft directional rim sheen (additive on dark coats so linear near-zero black still catches real studio light)
+    float rimStrength = mix(0.115, 0.055, darkGuardAcc) * (0.48 + 0.52 * topFacing);
+    vec3 rimTint = mix(vec3(0.92, 0.93, 0.91), mix(baseLin * 1.45, vec3(1.0), 0.45), darkGuardAcc);
+    float fiberMod = 0.72 + 0.28 * vnoise2(p * 0.26 + vec2(4.1, 7.3));
+    inkLit += rimTint * fresnel * rimStrength * fiberMod;
+    // Gentle dome lift at paw center + bottom crevice shade for unmistakable 3D volume
+    inkLit += mix(vec3(0.008), baseLin * 0.06, darkGuardAcc) * smoothstep(0.45, 0.95, N.z);
+    inkLit *= 1.0 - bottomShade * mix(0.22, 0.16, darkGuardAcc);
+  }
 
   if (isFurRim > 0.001) {
     float luma = dot(baseLin, vec3(0.2126, 0.7152, 0.0722));
@@ -944,6 +1002,8 @@ interface BodyUniforms {
   paper: WebGLUniformLocation | null;
   alpha: WebGLUniformLocation | null;
   kind: WebGLUniformLocation | null;
+  hasDecal: WebGLUniformLocation | null;
+  decalTex: WebGLUniformLocation | null;
   eyeCount: WebGLUniformLocation | null;
   eyes: WebGLUniformLocation | null;
   eyeAlpha: WebGLUniformLocation | null;
@@ -972,6 +1032,8 @@ interface AccUniforms {
   alpha: WebGLUniformLocation | null;
   kind: WebGLUniformLocation | null;
   accTex: WebGLUniformLocation | null;
+  hasColorTex: WebGLUniformLocation | null;
+  accColorTex: WebGLUniformLocation | null;
   texSize: WebGLUniformLocation | null;
 }
 
@@ -985,13 +1047,23 @@ interface GlEngine {
   au: AccUniforms;
   maskCanvas: HTMLCanvasElement;
   maskCtx: CanvasRenderingContext2D;
+  colorCanvas: HTMLCanvasElement;
+  colorCtx: CanvasRenderingContext2D;
   accTex: WebGLTexture;
+  accColorTex: WebGLTexture;
   contourBuf: Float32Array;
   arcLenBuf: Float32Array;
   partBufs: [Float32Array, Float32Array];
   partArcBufs: [Float32Array, Float32Array];
   partBoundsBuf: Float32Array;
   eyesBuf: Float32Array;
+  lastMask?: {
+    shapes: readonly Shape[];
+    box: Box2D;
+    ink: string;
+    paper: string;
+    hasCustomColor: boolean;
+  };
 }
 
 let sharedEngine: GlEngine | null | undefined;
@@ -1073,29 +1145,45 @@ function getSharedEngine(): GlEngine | null {
     const accProgram = linkProgram(gl, VERTEX_SHADER, ACC_FRAGMENT_SHADER);
     const vao = gl.createVertexArray();
     const accTex = gl.createTexture();
+    const accColorTex = gl.createTexture();
     const maskCanvas = document.createElement("canvas");
     maskCanvas.width = MASK_SIZE;
     maskCanvas.height = MASK_SIZE;
     const maskCtx = maskCanvas.getContext("2d");
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = MASK_SIZE;
+    colorCanvas.height = MASK_SIZE;
+    const colorCtx = colorCanvas.getContext("2d");
 
-    if (!bodyProgram || !accProgram || !vao || !accTex || !maskCtx) {
+    if (
+      !bodyProgram ||
+      !accProgram ||
+      !vao ||
+      !accTex ||
+      !accColorTex ||
+      !maskCtx ||
+      !colorCtx
+    ) {
       if (bodyProgram) gl.deleteProgram(bodyProgram);
       if (accProgram) gl.deleteProgram(accProgram);
       if (vao) gl.deleteVertexArray(vao);
       if (accTex) gl.deleteTexture(accTex);
+      if (accColorTex) gl.deleteTexture(accColorTex);
       sharedEngine = null;
       return null;
     }
 
-    gl.bindTexture(gl.TEXTURE_2D, accTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      gl.LINEAR_MIPMAP_LINEAR,
-    );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (const tex of [accTex, accColorTex]) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        gl.LINEAR_MIPMAP_LINEAR,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
 
     sharedEngine = {
@@ -1120,6 +1208,8 @@ function getSharedEngine(): GlEngine | null {
         paper: gl.getUniformLocation(bodyProgram, "uPaper"),
         alpha: gl.getUniformLocation(bodyProgram, "uAlpha"),
         kind: gl.getUniformLocation(bodyProgram, "uKind"),
+        hasDecal: gl.getUniformLocation(bodyProgram, "uHasDecal"),
+        decalTex: gl.getUniformLocation(bodyProgram, "uDecalTex"),
         eyeCount: gl.getUniformLocation(bodyProgram, "uEyeCount"),
         eyes: gl.getUniformLocation(bodyProgram, "uEyes"),
         eyeAlpha: gl.getUniformLocation(bodyProgram, "uEyeAlpha"),
@@ -1147,11 +1237,16 @@ function getSharedEngine(): GlEngine | null {
         alpha: gl.getUniformLocation(accProgram, "uAlpha"),
         kind: gl.getUniformLocation(accProgram, "uKind"),
         accTex: gl.getUniformLocation(accProgram, "uAccTex"),
+        hasColorTex: gl.getUniformLocation(accProgram, "uHasColorTex"),
+        accColorTex: gl.getUniformLocation(accProgram, "uAccColorTex"),
         texSize: gl.getUniformLocation(accProgram, "uTexSize"),
       },
       maskCanvas,
       maskCtx,
+      colorCanvas,
+      colorCtx,
       accTex,
+      accColorTex,
       contourBuf: new Float32Array(MAX_CONTOUR * 2),
       arcLenBuf: new Float32Array(MAX_CONTOUR),
       partBufs: [
@@ -1365,7 +1460,7 @@ export function selectSeamlessBodyParts(
   // Collect bounding boxes of paper border halos (stroke=paper, fill=none)
   const haloRects: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
   for (const s of allShapes) {
-    if (!s.id.startsWith("attachment-")) continue;
+    if (!s.id.startsWith("attachment-") && !s.id.startsWith("limb-")) continue;
     const fill = normHex(s.attrs.fill ?? "none");
     const stroke = normHex(s.attrs.stroke ?? "none");
     if (stroke !== paperL || (fill !== "none" && fill !== "transparent" && fill !== ""))
@@ -1386,6 +1481,7 @@ export function selectSeamlessBodyParts(
   const merged: Shape[] = [];
   for (const s of allShapes) {
     if (merged.length >= MAX_PARTS) break;
+    if (s.id.endsWith("-paw")) continue;
     if (!isShadableAccessoryShape(s, surface.color, surface.paper)) continue;
     if (s.kind !== "path" || s.id.endsWith("-bg")) continue;
     const fill = normHex(s.attrs.fill ?? "none");
@@ -1420,45 +1516,113 @@ export function selectSeamlessBodyParts(
   return merged;
 }
 
-/** Check whether an attachment shape uses strictly palette ink/paper and can be GPU-shaded. */
+const HEX6_RE = /^#[0-9a-f]{6}$/;
+
+/** Check whether an attachment shape uses hex colors (ink, paper, or accent) and can be GPU-shaded. */
 export function isShadableAccessoryShape(
   shape: Shape,
   ink: string,
   paper: string,
 ): boolean {
-  if (!shape.id.startsWith("attachment-") || shape.mask || shape.paint)
+  if (
+    shape.surface === "none" ||
+    (!shape.id.startsWith("attachment-") && !shape.id.startsWith("limb-")) ||
+    shape.mask ||
+    shape.paint
+  )
     return false;
   const inkL = ink.toLowerCase();
   const paperL = paper.toLowerCase();
   const fill = normHex(shape.attrs.fill ?? "black");
   const stroke = normHex(shape.attrs.stroke ?? "none");
   const validColor = (c: string) =>
-    !c || c === "none" || c === "transparent" || c === inkL || c === paperL;
+    !c ||
+    c === "none" ||
+    c === "transparent" ||
+    c === inkL ||
+    c === paperL ||
+    HEX6_RE.test(c);
   return validColor(fill) && validColor(stroke);
 }
 
-/** Rasterize accessory shapes into premultiplied R=ink, G=paper, B=solidFill mask texture. */
+/** Rasterize accessory shapes into premultiplied R=ink, G=paper, B=solidFill mask texture (+ optional custom color map). */
 function uploadAccessoryMask(
   engine: GlEngine,
   shapes: readonly Shape[],
   box: Box2D,
   ink: string,
   paper: string,
-): boolean {
-  if (!shapes.length) return false;
-  const { maskCtx: ctx, maskCanvas, gl, accTex } = engine;
+  needColor = false,
+): { ok: boolean; hasCustomColor: boolean } {
+  if (!shapes.length) return { ok: false, hasCustomColor: false };
+  const {
+    maskCtx: ctx,
+    maskCanvas,
+    colorCtx,
+    colorCanvas,
+    gl,
+    accTex,
+    accColorTex,
+  } = engine;
+  const inkL = ink.toLowerCase();
+  const paperL = paper.toLowerCase();
+
+  let hasCustomColor = false;
+  if (needColor) {
+    for (const shape of shapes) {
+      const fillVal = normHex(shape.attrs.fill ?? "black");
+      const strokeVal = normHex(shape.attrs.stroke ?? "none");
+      if (
+        (HEX6_RE.test(fillVal) && fillVal !== inkL && fillVal !== paperL) ||
+        (HEX6_RE.test(strokeVal) && strokeVal !== inkL && strokeVal !== paperL)
+      ) {
+        hasCustomColor = true;
+        break;
+      }
+    }
+  }
+
+  // Reuse accTex uploaded milliseconds ago for the identical shapes/box (e.g. body shadow -> paws overlay pass)
+  const cached = engine.lastMask;
+  if (
+    cached &&
+    cached.shapes === shapes &&
+    cached.ink === inkL &&
+    cached.paper === paperL &&
+    cached.box.x === box.x &&
+    cached.box.y === box.y &&
+    cached.box.width === box.width &&
+    cached.box.height === box.height &&
+    (!hasCustomColor || cached.hasCustomColor)
+  ) {
+    return { ok: true, hasCustomColor };
+  }
+
   const size = MASK_SIZE;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, size, size);
 
   const sx = size / Math.max(1e-3, box.width);
   const sy = size / Math.max(1e-3, box.height);
-  const inkL = ink.toLowerCase();
-  const paperL = paper.toLowerCase();
+  if (hasCustomColor) {
+    colorCtx.setTransform(1, 0, 0, 1, 0, 0);
+    colorCtx.clearRect(0, 0, size, size);
+  }
 
   for (const shape of shapes) {
     const opacity = Number(shape.attrs.opacity ?? 1);
     if (!Number.isFinite(opacity) || opacity <= 0.002) continue;
+
+    const fillVal = normHex(shape.attrs.fill ?? "black");
+    const strokeVal = normHex(shape.attrs.stroke ?? "none");
+    const isPaperFill = fillVal === paperL;
+    const isInkFill = !isPaperFill && (fillVal === inkL || HEX6_RE.test(fillVal));
+    const isPaperStroke = strokeVal === paperL;
+    const isInkStroke =
+      !isPaperStroke && (strokeVal === inkL || HEX6_RE.test(strokeVal));
+    const doFill = isInkFill || isPaperFill;
+    const doStroke = isInkStroke || isPaperStroke;
+    if (!doFill && !doStroke) continue;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
@@ -1468,13 +1632,14 @@ function uploadAccessoryMask(
       ctx.transform(a, b, c, d, e, f);
     }
 
-    const fillVal = normHex(shape.attrs.fill ?? "black");
-    const strokeVal = normHex(shape.attrs.stroke ?? "none");
-    const doFill = fillVal === inkL || fillVal === paperL;
-    const doStroke = strokeVal === inkL || strokeVal === paperL;
-    if (!doFill && !doStroke) {
-      ctx.restore();
-      continue;
+    if (hasCustomColor && (isInkFill || isInkStroke)) {
+      colorCtx.save();
+      colorCtx.globalAlpha = Math.max(0, Math.min(1, opacity));
+      colorCtx.setTransform(sx, 0, 0, sy, -box.x * sx, -box.y * sy);
+      if (shape.transform) {
+        const [a, b, c, d, e, f] = shape.transform;
+        colorCtx.transform(a, b, c, d, e, f);
+      }
     }
 
     const drawGeom = (apply: (p?: Path2D) => void) => {
@@ -1512,8 +1677,12 @@ function uploadAccessoryMask(
       if (!path) return;
       if (doFill) {
         // Ink solid fill -> R=1, G=0, B=1; Paper fill -> R=0, G=1, B=0
-        ctx.fillStyle = fillVal === inkL ? "#ff00ff" : "#00ff00";
+        ctx.fillStyle = isInkFill ? "#ff00ff" : "#00ff00";
         ctx.fill(path);
+        if (hasCustomColor && isInkFill) {
+          colorCtx.fillStyle = fillVal;
+          colorCtx.fill(path);
+        }
       }
       if (doStroke) {
         const sw = Number(shape.attrs["stroke-width"] ?? 1);
@@ -1524,12 +1693,24 @@ function uploadAccessoryMask(
           ctx.lineJoin =
             (shape.attrs["stroke-linejoin"] as CanvasLineJoin) || "miter";
           // Ink stroke -> R=1, G=0, B=0 (crisp stroke); Paper stroke -> R=0, G=1, B=0
-          ctx.strokeStyle = strokeVal === inkL ? "#ff0000" : "#00ff00";
+          ctx.strokeStyle = isInkStroke ? "#ff0000" : "#00ff00";
           ctx.stroke(path);
+          if (hasCustomColor && isInkStroke) {
+            colorCtx.lineWidth = sw;
+            colorCtx.lineCap =
+              (shape.attrs["stroke-linecap"] as CanvasLineCap) || "butt";
+            colorCtx.lineJoin =
+              (shape.attrs["stroke-linejoin"] as CanvasLineJoin) || "miter";
+            colorCtx.strokeStyle = strokeVal;
+            colorCtx.stroke(path);
+          }
         }
       }
     });
     ctx.restore();
+    if (hasCustomColor && (isInkFill || isInkStroke)) {
+      colorCtx.restore();
+    }
   }
 
   gl.activeTexture(gl.TEXTURE0);
@@ -1545,6 +1726,131 @@ function uploadAccessoryMask(
     maskCanvas,
   );
   gl.generateMipmap(gl.TEXTURE_2D);
+
+  if (hasCustomColor) {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, accColorTex);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      colorCanvas,
+    );
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  engine.lastMask = {
+    shapes,
+    box,
+    ink: inkL,
+    paper: paperL,
+    hasCustomColor,
+  };
+  return { ok: true, hasCustomColor };
+}
+
+/** Rasterize body-surface decal attachment shapes onto accColorTex (TEXTURE1) in bodyBox coordinates. */
+function uploadSurfaceDecals(
+  engine: GlEngine,
+  shapes: readonly Shape[],
+  box: Box2D,
+): boolean {
+  if (!shapes.length) return false;
+  const { colorCtx: ctx, colorCanvas, gl, accColorTex } = engine;
+  const size = MASK_SIZE;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+
+  const sx = size / Math.max(1e-3, box.width);
+  const sy = size / Math.max(1e-3, box.height);
+  let drew = false;
+
+  for (const shape of shapes) {
+    const opacity = Number(shape.attrs.opacity ?? 1);
+    if (!Number.isFinite(opacity) || opacity <= 0.002) continue;
+
+    const fillVal = normHex(shape.attrs.fill ?? "none");
+    const strokeVal = normHex(shape.attrs.stroke ?? "none");
+    const doFill = HEX6_RE.test(fillVal);
+    const doStroke = HEX6_RE.test(strokeVal);
+    if (!doFill && !doStroke) continue;
+
+    let path: Path2D | null = null;
+    if (shape.kind === "path") {
+      const d = String(shape.attrs.d ?? "");
+      if (d) path = new Path2D(d);
+    } else if (shape.kind === "ellipse") {
+      const cx = Number(shape.attrs.cx ?? 0);
+      const cy = Number(shape.attrs.cy ?? 0);
+      const rx = Math.abs(Number(shape.attrs.rx ?? 0));
+      const ry = Math.abs(Number(shape.attrs.ry ?? 0));
+      if (rx > 0 && ry > 0) {
+        path = new Path2D();
+        path.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      }
+    } else if (shape.kind === "rect") {
+      const x = Number(shape.attrs.x ?? 0);
+      const y = Number(shape.attrs.y ?? 0);
+      const w = Number(shape.attrs.width ?? 0);
+      const h = Number(shape.attrs.height ?? 0);
+      if (w > 0 && h > 0) {
+        path = new Path2D();
+        path.rect(x, y, w, h);
+      }
+    } else if (shape.kind === "line") {
+      path = new Path2D();
+      path.moveTo(Number(shape.attrs.x1 ?? 0), Number(shape.attrs.y1 ?? 0));
+      path.lineTo(Number(shape.attrs.x2 ?? 0), Number(shape.attrs.y2 ?? 0));
+    }
+    if (!path) continue;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
+    ctx.setTransform(sx, 0, 0, sy, -box.x * sx, -box.y * sy);
+    if (shape.transform) {
+      const [a, b, c, d, e, f] = shape.transform;
+      ctx.transform(a, b, c, d, e, f);
+    }
+    if (doFill) {
+      ctx.fillStyle = fillVal;
+      ctx.fill(path);
+      drew = true;
+    }
+    if (doStroke) {
+      const sw = Number(shape.attrs["stroke-width"] ?? 1);
+      if (sw > 0) {
+        ctx.lineWidth = sw;
+        ctx.lineCap =
+          (shape.attrs["stroke-linecap"] as CanvasLineCap) || "butt";
+        ctx.lineJoin =
+          (shape.attrs["stroke-linejoin"] as CanvasLineJoin) || "miter";
+        ctx.strokeStyle = strokeVal;
+        ctx.stroke(path);
+        drew = true;
+      }
+    }
+    ctx.restore();
+  }
+
+  if (!drew) return false;
+  if (engine.lastMask?.hasCustomColor) engine.lastMask = undefined;
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, accColorTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    colorCanvas,
+  );
+  gl.generateMipmap(gl.TEXTURE_2D);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   return true;
@@ -1558,6 +1864,7 @@ function drawBodyShared(
   mergedParts?: readonly Shape[],
   shadowShapes?: readonly Shape[],
   shadowBox?: Box2D,
+  decalShapes?: readonly Shape[],
 ): GlEngine | null {
   const engine = getSharedEngine();
   if (!engine || surface.contour.length < 3 || surface.alpha <= 0.002)
@@ -1589,7 +1896,12 @@ function drawBodyShared(
       shadowBox!,
       surface.color,
       surface.paper,
-    );
+      false,
+    ).ok;
+
+  const hasDecal =
+    Boolean(decalShapes?.length) &&
+    uploadSurfaceDecals(engine, decalShapes!, viewBox);
 
   // Pack up to 2 seamless organic body parts (ears/horns)
   let partCount = 0;
@@ -1709,6 +2021,12 @@ function drawBodyShared(
   gl.uniform3f(u.paper, pr, pg, pb);
   gl.uniform1f(u.alpha, surface.alpha);
   gl.uniform1i(u.kind, KIND_INDEX[surface.kind] ?? 0);
+  gl.uniform1i(u.hasDecal, hasDecal ? 1 : 0);
+  if (hasDecal) {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, engine.accColorTex);
+    gl.uniform1i(u.decalTex, 1);
+  }
   gl.uniform1i(u.eyeCount, eyeCount);
   gl.uniform4fv(u.eyes, eyesBuf);
   gl.uniform2f(u.eyeAlpha, ea0, ea1);
@@ -1761,8 +2079,15 @@ function drawAccessoriesShared(
     canvas.height = h;
   }
 
-  if (!uploadAccessoryMask(engine, shapes, box, surface.color, surface.paper))
-    return null;
+  const uploaded = uploadAccessoryMask(
+    engine,
+    shapes,
+    box,
+    surface.color,
+    surface.paper,
+    true,
+  );
+  if (!uploaded.ok) return null;
 
   const [cr, cg, cb] = parseHexRgb(surface.color);
   const [pr, pg, pb] = parseHexRgb(surface.paper);
@@ -1801,6 +2126,12 @@ function drawAccessoriesShared(
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, engine.accTex);
   gl.uniform1i(u.accTex, 0);
+  gl.uniform1i(u.hasColorTex, uploaded.hasCustomColor ? 1 : 0);
+  if (uploaded.hasCustomColor) {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, engine.accColorTex);
+    gl.uniform1i(u.accColorTex, 1);
+  }
   gl.uniform1f(u.texSize, MASK_SIZE);
 
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1816,6 +2147,7 @@ export function renderSurfaceToCanvas(
   mergedParts?: readonly Shape[],
   shadowShapes?: readonly Shape[],
   shadowBox?: Box2D,
+  decalShapes?: readonly Shape[],
 ): boolean {
   const engine = drawBodyShared(
     surface,
@@ -1825,6 +2157,7 @@ export function renderSurfaceToCanvas(
     mergedParts,
     shadowShapes,
     shadowBox,
+    decalShapes,
   );
   if (!engine) return false;
   const ctx = target.getContext("2d");
@@ -1864,6 +2197,7 @@ export function renderSurfaceToDataUrl(
   mergedParts?: readonly Shape[],
   shadowShapes?: readonly Shape[],
   shadowBox?: Box2D,
+  decalShapes?: readonly Shape[],
 ): string | null {
   const aspect = viewBox.width / Math.max(1e-3, viewBox.height);
   const w = aspect >= 1 ? size : Math.round(size * aspect);
@@ -1876,6 +2210,7 @@ export function renderSurfaceToDataUrl(
     mergedParts,
     shadowShapes,
     shadowBox,
+    decalShapes,
   );
   if (!engine) return null;
   try {

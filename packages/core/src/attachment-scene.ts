@@ -4,7 +4,12 @@ import {
   type AttachmentSolid,
   type AttachmentFace,
 } from "./attachment-solids.js";
-import type { Attachment, AttachmentContext } from "./attachments.js";
+import {
+  resolveAttachmentColor,
+  type Attachment,
+  type AttachmentContext,
+  type AttachmentPalette,
+} from "./attachments.js";
 import type { Shape } from "./index.js";
 
 export type AttachmentPoint = readonly [number, number, number];
@@ -27,6 +32,13 @@ export type AttachmentMotion =
       squash?: number;
       bend?: number;
       twitch?: number;
+      pivot?: readonly [number, number];
+    }
+  | {
+      kind: "spring";
+      weight?: number;
+      bend?: number;
+      squash?: number;
       pivot?: readonly [number, number];
     };
 interface Binding {
@@ -372,15 +384,38 @@ function animate(
   member?: string,
 ): AttachmentPoint {
   if (!m) return p;
+  const [px, py] = m.pivot ?? [0, 0],
+    dx = p[0] - px,
+    dy = p[1] - py,
+    z = p[2];
+  const dyn = ctx.dynamics?.(member);
+  const sprX = dyn?.swayX ?? 0;
+  const sprY = dyn?.swayY ?? 0;
+  const sprTwist = dyn?.twist ?? 0;
+  const sprSquash = dyn?.squash ?? 0;
+  if (m.kind === "spring") {
+    const weight = Math.max(0.1, Math.min(2.5, m.weight ?? 1));
+    const sq = Math.max(-0.35, Math.min(0.35, sprSquash * (m.squash ?? 0.65) * weight));
+    const sy = 1 + sq,
+      sx = 1 / (1 + sq * 0.82);
+    const rx = dx * sx,
+      ry = dy * sy,
+      r = Math.hypot(rx, ry);
+    const bend = (m.bend ?? 0.32) * weight;
+    const theta = sprTwist * 0.55 * weight + r * bend * sprX;
+    const c = Math.cos(theta),
+      s = Math.sin(theta);
+    return [
+      px + rx * c - ry * s + r * 0.14 * weight * sprX,
+      py + rx * s + ry * c + r * 0.12 * weight * sprY,
+      z,
+    ];
+  }
   const phase = m.phase ?? (member === "right" ? 1.3 : 0.25),
     t = ctx.time;
   const origin = ctx.project([0, 0, 0], member),
     up = ctx.project([0, -1, 0], member);
   const roll = Math.atan2(up.x - origin.x, origin.y - up.y);
-  const [px, py] = m.pivot ?? [0, 0],
-    dx = p[0] - px,
-    dy = p[1] - py,
-    z = p[2];
   if (m.kind === "bounce") {
     const w = m.frequency ?? 1.65;
     const base = Math.sin(t * w + phase);
@@ -407,24 +442,40 @@ function animate(
       }
     }
     const rawSq =
-      (m.squash ?? 0) * Math.sin(t * w + phase + 0.35) + twitchSquash;
-    const sq = Math.max(-0.35, Math.min(0.35, rawSq));
+      (m.squash ?? 0) * Math.sin(t * w + phase + 0.35) +
+      twitchSquash +
+      sprSquash * 0.55;
+    const sq = Math.max(-0.36, Math.min(0.36, rawSq));
     const sy = 1 + sq,
       sx = 1 / (1 + sq * 0.82);
     const rx = dx * sx,
       ry = dy * sy,
       r = Math.hypot(rx, ry);
-    const baseAngle = -roll * 0.38 + (m.amplitude ?? 0.04) * base + twitchAngle;
+    const baseAngle =
+      -roll * 0.38 +
+      (m.amplitude ?? 0.04) * base +
+      twitchAngle +
+      sprTwist * 0.36 +
+      sprX * 0.22;
     const theta =
-      baseAngle + r * (m.bend ?? 0.14) * (lag - roll * 0.35 + twitchBend);
+      baseAngle +
+      r *
+        (m.bend ?? 0.14) *
+        (lag - roll * 0.35 + twitchBend + sprX * 1.45 + sprTwist * 0.6);
     const c = Math.cos(theta),
       s = Math.sin(theta);
-    return [px + rx * c - ry * s, py + rx * s + ry * c, z];
+    return [
+      px + rx * c - ry * s,
+      py + rx * s + ry * c + r * 0.08 * sprY,
+      z,
+    ];
   }
   const angle =
     -roll * 0.35 +
     (m.amplitude ?? 0.14) * Math.sin(t * (m.frequency ?? 2.15) + phase) +
-    0.045 * Math.sin(t * 3.7 + phase);
+    0.045 * Math.sin(t * 3.7 + phase) +
+    sprX * 0.42 +
+    sprTwist * 0.48;
   const c = Math.cos(angle),
     s = Math.sin(angle);
   return [
@@ -432,9 +483,9 @@ function animate(
       dx * c -
       dy * s +
       Math.max(0, dy) ** 2 *
-        (m.lag ?? 0.2) *
-        Math.sin(t * (m.frequency ?? 2.15) + phase - 1.2),
-    py + dx * s + dy * c,
+        ((m.lag ?? 0.2) * Math.sin(t * (m.frequency ?? 2.15) + phase - 1.2) +
+          sprX * 0.55),
+    py + dx * s + dy * c + Math.max(0, dy) * sprY * 0.14,
     z,
   ];
 }
@@ -442,11 +493,11 @@ const path = (points: readonly { x: number; y: number }[], closed = true) =>
   points
     .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(3)} ${p.y.toFixed(3)}`)
     .join(" ") + (closed ? " Z" : "");
-const defaultPalette = { ink: "#181a17", paper: "#f9f9f6" };
+const defaultPalette: AttachmentPalette = { ink: "#181a17", paper: "#f9f9f6" };
 const resolveColor = (
   value: string,
-  palette: { ink: string; paper: string },
-) => (value === "ink" ? palette.ink : value === "paper" ? palette.paper : value);
+  palette: AttachmentPalette,
+): string => String(resolveAttachmentColor(value, palette) ?? value);
 function unitScale(ctx: AttachmentContext, member?: string): number {
   const o = ctx.project([0, 0, 0], member),
     rx = ctx.project([1, 0, 0], member),
@@ -463,7 +514,7 @@ function unitScale(ctx: AttachmentContext, member?: string): number {
 }
 function resolveNodeAttrs(
   attrs: AttachmentNodeAttrs,
-  palette: { ink: string; paper: string },
+  palette: AttachmentPalette,
   strokeScale = 1,
 ): Record<string, string | number> {
   if (attrs.fill === undefined && attrs.stroke === undefined)
@@ -1690,13 +1741,18 @@ export function renderAttachmentScene(
       const n = node as AttachmentNode;
       if (
         n.motion &&
-        ((n.motion.kind !== "sway" && n.motion.kind !== "bounce") ||
+        ((n.motion.kind !== "sway" &&
+          n.motion.kind !== "bounce" &&
+          n.motion.kind !== "spring") ||
           Object.values(n.motion).some(
             (v) => typeof v === "number" && !Number.isFinite(v),
           ) ||
           (n.motion.kind === "bounce" &&
             n.motion.squash !== undefined &&
             Math.abs(n.motion.squash) > 0.45) ||
+          (n.motion.kind === "spring" &&
+            n.motion.squash !== undefined &&
+            Math.abs(n.motion.squash) > 1.5) ||
           (n.motion.pivot !== undefined &&
             (n.motion.pivot.length !== 2 ||
               !n.motion.pivot.every(Number.isFinite))))

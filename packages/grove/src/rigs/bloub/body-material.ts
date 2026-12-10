@@ -239,6 +239,7 @@ export function buildBodySurface(
     eyes: surfaceEyes,
     replaceShapeId: "ink-body",
     paperShapeId: "paper-body",
+    decalMaskId: "face-mask",
   };
 
   // Clip crisp vector eyes to the body silhouette so they stay razor-sharp above the GPU surface

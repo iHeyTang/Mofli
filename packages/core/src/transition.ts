@@ -215,6 +215,9 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
     ...(b.hitArea ? {hitArea:b.hitArea} : {}),
     ...((a.mounts||b.mounts)?{mounts:blendMountFrames(a.mounts,b.mounts,k)}:{}),
     ...(b.slots?{slots:Object.fromEntries(Object.entries(b.slots).map(([id,index])=>[id,index===b.shapes.length?shapes.length:index]))}:{}),
+    ...(b.slotMasks?{slotMasks:b.slotMasks}:{}),
+    ...(b.input?{input:b.input}:{}),
+    ...(b.audio?{audio:b.audio}:{}),
     bounds,
     anchors:
       a.anchors.length === b.anchors.length

@@ -93,10 +93,32 @@ export function ProjectPage() {
             导出皮肤 JSON
           </Action>
           <Action
+            id="export-png"
+            onPress={() => void m.exportPng()}
+          >
+            导出高清 PNG
+          </Action>
+          <Action
+            id="export-gif"
+            disabled={m.exportingGif}
+            onPress={() => void m.exportGif()}
+          >
+            {m.exportingGif ? "正在生成 GIF…" : "导出透明 GIF"}
+          </Action>
+          <Action
             id="export"
-            onPress={() => exportFrameSvg(m.frame(), m.skin.id + ".svg")}
+            onPress={() => {
+              exportFrameSvg(m.frame(), m.skin.id + ".svg");
+              m.changed("已导出当前 SVG");
+            }}
           >
             导出当前 SVG
+          </Action>
+          <Action
+            id="copy-share-link"
+            onPress={() => void m.copyShareUrl()}
+          >
+            复制分享链接
           </Action>
         </div>
       </div>

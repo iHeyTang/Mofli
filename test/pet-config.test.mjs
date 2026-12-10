@@ -29,3 +29,22 @@ test('skin-owned design changes survive export and drive the same rig',()=>{
  assert.notDeepEqual(custom.sample(0,true).shapes,original.sample(0,true).shapes);
  assert.deepEqual(custom.exportConfig().skin.design,c.skin.design);
 });
+test('per-accessory accent color overrides ink while preserving paper halos and rejecting invalid colors',()=>{
+ const r=registry(),c=config();
+ c.attachments[1].color='#d85c5c';
+ const created=r.create(c);
+ const exported=created.exportConfig();
+ assert.equal(exported.attachments[1].color,'#d85c5c');
+ assert.equal(exported.attachments[0].color,undefined);
+ const frame=created.sample(.5,true);
+ const bowShapes=frame.shapes.filter(s=>s.id.startsWith('attachment-my-bow-'));
+ assert.ok(bowShapes.some(s=>s.attrs.fill==='#d85c5c'||s.attrs.stroke==='#d85c5c'));
+ assert.ok(bowShapes.some(s=>s.attrs.stroke===c.skin.colors.paper||s.attrs.fill===c.skin.colors.paper));
+ const hatShapes=frame.shapes.filter(s=>s.id.startsWith('attachment-my-hat-'));
+ assert.ok(hatShapes.every(s=>s.attrs.fill!=='#d85c5c'&&s.attrs.stroke!=='#d85c5c'));
+ for (const bad of ['red','#12345','#gggggg',42]) {
+  const invalid=config();
+  invalid.attachments[1].color=bad;
+  assert.throws(()=>r.create(invalid));
+ }
+});

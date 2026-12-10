@@ -12,20 +12,33 @@ import {
 } from "@mofli/grove/rigs/bloub";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import {
+  characterPresets,
+  createCharacterPetConfig,
+  generateCharacterPetConfig,
   monochromePresets,
   createMonochromePetConfig,
   generateMonochromeAttachments,
   generateMonochromePetConfig,
+  type CharacterPreset,
   type MonochromePreset,
 } from "@mofli/grove";
 export {
+  characterPresets,
+  createCharacterPetConfig,
+  generateCharacterPetConfig,
   monochromePresets,
   createMonochromePetConfig,
   generateMonochromeAttachments,
   generateMonochromePetConfig,
+  type CharacterPreset,
   type MonochromePreset,
 };
 export const accessoryNames: Record<string, string> = {
+  "belly-patch": "肚皮",
+  "calico-coat": "三花",
+  "panda-face": "熊猫",
+  "tabby-stripes": "虎斑",
+  "ombre-coat": "渐层",
   hat: "礼帽",
   beret: "贝雷帽",
   crown: "小皇冠",
@@ -47,6 +60,7 @@ export const accessoryNames: Record<string, string> = {
   "angel-wings": "小翅膀",
   headphones: "头戴耳机",
   "forehead-star": "额头星印",
+  "forehead-crescent": "额头月牙",
   "sleep-mask": "睡眠眼罩",
   headband: "运动头带",
   "square-glasses": "方框眼镜",
@@ -57,6 +71,7 @@ export const accessoryNames: Record<string, string> = {
   "heart-glasses": "爱心眼镜",
   "eye-patch": "海盗眼罩",
   "cheek-blush": "害羞腮红",
+  "soft-blush": "软萌颊晕",
   "band-aid": "创可贴",
   whiskers: "猫咪胡须",
   mustache: "小胡子",
@@ -72,6 +87,17 @@ export const accessoryNames: Record<string, string> = {
   "orbit-stars": "星光环绕",
   "music-notes": "飘浮音符",
   "orbit-hearts": "爱心环绕",
+  "desk-workstation": "机械键鼠",
+  "desk-laptop": "迷你笔记本",
+  "desk-tablet": "数位手绘板",
+  "prop-guitar": "原声吉他",
+  "prop-gamepad": "复古手柄",
+  "prop-synth": "迷你电子琴",
+  "prop-book": "精装书",
+  "prop-mug": "温热马克杯",
+  "prop-mic": "桌面电容麦",
+  "prop-muyu": "电子木鱼",
+  "prop-camera": "复古小相机",
 };
 export const presetNames: Record<string, string> = {
   gentleman: "绅士",
@@ -140,6 +166,7 @@ const shapeOptions = sourceShapes.map((s) => ({
   ...s,
   name: shapeNames[s.index] ?? s.name,
 }));
+export const expressionsFor = (_rig: Rig) => expressionOptions;
 export {
   projectMode,
   projectKey,

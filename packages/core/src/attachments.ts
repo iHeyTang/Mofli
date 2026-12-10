@@ -1,14 +1,91 @@
-import type {Frame,Point,Shape} from './index.js';
+import type {AudioSignal,Frame,HandPoseGuide,InputActivityState,Point,Shape} from './index.js';
 import {compose2D,type Affine2D,type SurfacePose} from './bindings.js';
+import {ZERO_DYNAMICS,type MountDynamics,type MountDynamicsMap} from './springs.js';
 export interface VolumeMount {originDepth?:number;origin:Point;scale:number;right:readonly number[];down:readonly number[];forward:readonly number[]}
-export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; time:number; palette?:{ink:string;paper:string}; slots?:readonly string[]}
+export interface AttachmentPalette {ink:string;paper:string;body?:string;accent?:string}
+export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; dynamics?(member?:string):Readonly<MountDynamics>; input?:Readonly<InputActivityState>; audio?:Readonly<AudioSignal>; time:number; palette?:AttachmentPalette; slots?:readonly string[]}
 export interface MountFrame {members?:MountFrames;surface?:readonly [number,number];volume?:VolumeMount;kind:'frame';version:1;matrix:Affine2D;visibility:number}
 export type MountFrames=Record<string,MountFrame>;
-export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
-export interface AttachmentInstance {id:string;attachment:Attachment;parameters?:Record<string,number>}
-const defaultPalette={ink:'#181a17',paper:'#f9f9f6'};
+export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;/** Optional declarative hand placement & interaction zones for rigs with articulated hands. */ handGuide?:HandPoseGuide;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
+export interface AttachmentInstance {id:string;attachment:Attachment;parameters?:Record<string,number>;color?:string}
+
+/** Extract the active declarative HandPoseGuide (scaled by instance size) from worn attachments. */
+export function resolveHandGuide(instances:readonly AttachmentInstance[]):HandPoseGuide | undefined {
+ for(let i=instances.length-1;i>=0;i--){
+  const inst=instances[i]!;
+  const guide=inst.attachment.handGuide;
+  if(!guide)continue;
+  const sizeParam=inst.parameters?.size??inst.attachment.parameters?.size?.default;
+  const scale=typeof sizeParam==='number'&&Number.isFinite(sizeParam)?sizeParam:(guide.scale??1);
+  return {...guide,mount:guide.mount??inst.attachment.mount,scale};
+ }
+ return undefined;
+}
+const defaultPalette:AttachmentPalette={ink:'#181a17',paper:'#f9f9f6'};
+const hexColorRe=/^#[0-9a-fA-F]{6}$/;
+
+type Rgb=[number,number,number];
+const clamp01=(v:number)=>Math.max(0,Math.min(1,v));
+const smooth=(e0:number,e1:number,x:number)=>{const t=clamp01((x-e0)/(e1-e0));return t*t*(3-2*t)};
+const hexToLin=(hex:string):Rgb=>{const n=parseInt(hex.slice(1),16);return [(((n>>16)&255)/255)**2.2,(((n>>8)&255)/255)**2.2,((n&255)/255)**2.2]};
+const srgbToLin=(r:number,g:number,b:number):Rgb=>[r**2.2,g**2.2,b**2.2];
+const linToHex=(c:Rgb):string=>'#'+c.map(v=>Math.round(clamp01(v)**(1/2.2)*255).toString(16).padStart(2,'0')).join('');
+const mixLin=(a:Rgb,b:Rgb,t:number):Rgb=>{const k=clamp01(t);return [a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k]};
+
+/** Resolve semantic attachment color tokens against host body/paper palette and optional per-instance accent. */
+export function resolveAttachmentColor(value:string|number|undefined,palette:AttachmentPalette):string|number|undefined {
+ if(typeof value!=='string')return value;
+ if(value==='ink')return palette.ink;
+ if(value==='paper')return palette.paper;
+ if(!value.startsWith('surface-'))return value;
+ const bodyHex=palette.body??palette.ink;
+ const base=hexColorRe.test(bodyHex)?hexToLin(bodyHex):srgbToLin(0.12,0.12,0.12);
+ const luma=base[0]*0.2126+base[1]*0.7152+base[2]*0.0722;
+ const darkGuard=smooth(0.015,0.16,luma);
+ const warmCream=srgbToLin(0.955,0.922,0.872);
+ const accent=palette.accent;
+ if(value==='surface-light')return accent??linToHex(mixLin(warmCream,mixLin(base,warmCream,0.74),darkGuard));
+ if(value==='surface-cream')return linToHex(mixLin(warmCream,mixLin(base,warmCream,0.84),darkGuard));
+ if(value==='surface-deep'){
+  if(accent)return accent;
+  const dark:Rgb=[Math.max(base[0],0.002)**1.55*0.24,Math.max(base[1],0.002)**1.55*0.24,Math.max(base[2],0.002)**1.55*0.24];
+  return linToHex(mixLin(base,dark,darkGuard));
+ }
+ if(value==='surface-stripe'){
+  if(accent)return accent;
+  const smoke=mixLin(base,srgbToLin(0.56,0.57,0.60),0.60);
+  const dark:Rgb=[Math.max(base[0],0.002)**1.38*0.38,Math.max(base[1],0.002)**1.38*0.38,Math.max(base[2],0.002)**1.38*0.38];
+  return linToHex(mixLin(smoke,dark,darkGuard));
+ }
+ if(value==='surface-accent'||value==='surface-secondary'||value==='surface-tertiary'){
+  const ginger=srgbToLin(0.86,0.53,0.27);
+  const espresso=srgbToLin(0.18,0.14,0.13);
+  const isWarmBright=smooth(0.14,0.32,base[0]-base[2])*darkGuard;
+  if(value==='surface-accent')return accent??linToHex(mixLin(ginger,espresso,isWarmBright*0.85));
+  if(value==='surface-secondary')return linToHex(mixLin(warmCream,espresso,darkGuard*0.85));
+  return linToHex(mixLin(warmCream,mixLin(warmCream,ginger,isWarmBright),0.75));
+ }
+ if(value==='surface-blush'){
+  if(accent)return accent;
+  const isPink=smooth(0.10,0.30,base[0]-base[1])*smooth(0.05,0.22,base[2]);
+  return linToHex(mixLin(srgbToLin(0.95,0.47,0.57),srgbToLin(0.90,0.32,0.44),isPink*0.65));
+ }
+ if(value==='surface-gold'){
+  if(accent)return accent;
+  const isGold=smooth(0.18,0.42,base[0])*smooth(0.10,0.30,base[1])*(1-smooth(0.10,0.25,base[2]));
+  return linToHex(mixLin(srgbToLin(0.97,0.85,0.54),srgbToLin(0.99,0.97,0.91),isGold));
+ }
+ if(value==='surface-ombre'){
+  if(accent)return accent;
+  const darkBottom=srgbToLin(0.48,0.51,0.57);
+  const lightBottom=mixLin([base[0]*1.15+0.05,base[1]*1.15+0.05,base[2]*1.15+0.05],warmCream,0.56);
+  return linToHex(mixLin(darkBottom,lightBottom,darkGuard));
+ }
+ return value;
+}
+
 /** Shared projection for attachments and mount diagnostics. */
-export function createMountContext(m:MountFrame,time=0,palette?:{ink:string;paper:string},slots?:readonly string[]):AttachmentContext {
+export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalette,slots?:readonly string[],dynamics?:(member?:string)=>Readonly<MountDynamics>,input?:Readonly<InputActivityState>,audio?:Readonly<AudioSignal>):AttachmentContext {
   const target=(member?:string)=>{
    const target=member?m.members?.[member]:m;
    if(!target)throw new Error(`Unknown mount member: ${member}`);
@@ -19,7 +96,7 @@ export function createMountContext(m:MountFrame,time=0,palette?:{ink:string;pape
    const [x,y,z]=point;
    return {x:v.origin.x+v.scale*(x*v.right[0]!+y*v.down[0]!+z*v.forward[0]!),y:v.origin.y+v.scale*(x*v.right[1]!+y*v.down[1]!+z*v.forward[1]!),depth:(v.originDepth??0)+x*v.right[2]!+y*v.down[2]!+z*v.forward[2]!};
   };
-  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),project,surface:([u,v],member)=>{
+  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),...(dynamics?{dynamics}:{}),...(input?{input}:{}),...(audio?{audio}:{}),project,surface:([u,v],member)=>{
    const region=target(member).surface;if(!region)throw new Error('Missing surface region');
    const [x,y]=region;
    const z=Math.sqrt(Math.max(0,1-(x+u)**2-(y+v)**2))-Math.sqrt(Math.max(0,1-x*x-y*y));
@@ -28,19 +105,23 @@ export function createMountContext(m:MountFrame,time=0,palette?:{ink:string;pape
 
 }
 /** A small first protocol: rigid mounts and flat shapes; no arbitrary SVG/resources. */
-export function composeAttachments(frame:Frame,instances:readonly AttachmentInstance[],time=0):Frame {
+export function composeAttachments(frame:Frame,instances:readonly AttachmentInstance[],time=0,dynamics?:MountDynamicsMap):Frame {
  if(!instances.length)return frame;
  const palette=frame.palette??defaultPalette;
- const resolveColor=(v:string|number|undefined)=>v==='ink'?palette.ink:v==='paper'?palette.paper:v;
- const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,Shape[]>();
- for(const {id,attachment:a,parameters={}} of instances){
+ const slotRank=new Map(Object.keys(frame.slots??{}).map((k,i)=>[k,i]));
+ const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,{rank:number;subRank:number;shape:Shape}[]>();
+ for(const {id,attachment:a,parameters={},color} of instances){
   if(!/^[\w-]+$/.test(id)||ids.has(id))throw new Error('Invalid or duplicate attachment instance');ids.add(id);
+  if(color!==undefined&&(typeof color!=='string'||!hexColorRe.test(color)))throw new Error(`Invalid attachment color: ${id}`);
   const m=frame.mounts?.[a.mount],slot=frame.slots?.[a.slot];
   if(!m||m.kind!=='frame'||m.version!==1||slot===undefined)throw new Error(`Incompatible attachment: ${a.id}`);
   if(occupied.has(a.mount))throw new Error(`Mount occupied: ${a.mount}`);occupied.add(a.mount);
   if(!m.matrix.every(Number.isFinite)||!Number.isFinite(m.visibility)||m.visibility<0||m.visibility>1||!Number.isInteger(slot)||slot<0||slot>frame.shapes.length)throw new Error('Invalid mount frame');
   if(a.volume&&!m.volume)throw new Error(`Attachment requires volume mount: ${a.id}`);
-  const context=createMountContext(m,time,palette,Object.keys(frame.slots??{}));
+  const instancePalette:AttachmentPalette=color?{ink:color,paper:palette.paper,body:palette.ink,accent:color}:{ink:palette.ink,paper:palette.paper,body:palette.ink};
+  const resolveColor=(v:string|number|undefined)=>resolveAttachmentColor(v,instancePalette);
+  const dynLookup=dynamics?(member?:string)=>dynamics[member?`${a.mount}/${member}`:a.mount]??dynamics[a.mount]??ZERO_DYNAMICS:undefined;
+  const context=createMountContext(m,time,instancePalette,Object.keys(frame.slots??{}),dynLookup,frame.input,frame.audio);
   if(!parameters||typeof parameters!=='object'||Array.isArray(parameters)||Object.keys(parameters).some(k=>!Object.hasOwn(a.parameters??{},k)))throw new Error('Unknown attachment parameter');
   const resolved:Record<string,number>={};
   for(const [key,rule] of Object.entries(a.parameters??{})){
@@ -50,19 +131,33 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
   }
   const shapes=a.sample(context,resolved).map(s=>{
    if(s.mask||s.paint)throw new Error('Attachment resources are not supported in v1');
+   const targetSlot=s.slot??a.slot;
+   const slotMask=frame.slotMasks?.[targetSlot];
    const attrs:Record<string,string|number>={...s.attrs,opacity:Number(s.attrs.opacity??1)*m.visibility};
    if(attrs.fill!==undefined)attrs.fill=resolveColor(attrs.fill)!;
    if(attrs.stroke!==undefined)attrs.stroke=resolveColor(attrs.stroke)!;
-   return {...s,id:`attachment-${id}-${s.id}`,transform:compose2D(a.volume?[1,0,0,1,0,0]:m.matrix,s.transform??[1,0,0,1,0,0]),attrs};
+   const mat=compose2D(a.volume?[1,0,0,1,0,0]:m.matrix,s.transform??[1,0,0,1,0,0]);
+   const isIdentity=mat[0]===1&&mat[1]===0&&mat[2]===0&&mat[3]===1&&mat[4]===0&&mat[5]===0;
+   return {...s,id:`attachment-${id}-${s.id}`,...(slotMask?{mask:slotMask}:{}),...(!isIdentity||!slotMask?{transform:mat}:{}),attrs};
   });
   for(const shape of shapes){
+   const targetSlot=shape.slot??a.slot;
    const destination=shape.slot?frame.slots?.[shape.slot]:slot;
    if(destination===undefined||destination<0||destination>frame.shapes.length)throw new Error('Unknown attachment render slot');
-   insertions.set(destination,[...(insertions.get(destination)??[]),shape]);
+   const rank=slotRank.get(targetSlot)??0;
+   const subRank=a.mount==='body.pattern'?0:1;
+   insertions.set(destination,[...(insertions.get(destination)??[]),{rank,subRank,shape}]);
   }
  }
  const shapes:Shape[]=[];
- for(let i=0;i<=frame.shapes.length;i++){shapes.push(...insertions.get(i)??[]);if(i<frame.shapes.length)shapes.push(frame.shapes[i]!)}
+ for(let i=0;i<=frame.shapes.length;i++){
+  const bucket=insertions.get(i);
+  if(bucket?.length){
+   bucket.sort((a,b)=>a.rank-b.rank||a.subRank-b.subRank);
+   for(const item of bucket)shapes.push(item.shape);
+  }
+  if(i<frame.shapes.length)shapes.push(frame.shapes[i]!);
+ }
  return {...frame,shapes};
 }
 /** Utility for rigs: sample a deforming closed contour in a head-local direction. */

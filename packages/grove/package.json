@@ -17,6 +17,10 @@
       "types": "./dist/accessories/index.d.ts",
       "import": "./dist/accessories/index.js"
     },
+    "./desk": {
+      "types": "./dist/desk/index.d.ts",
+      "import": "./dist/desk/index.js"
+    },
     "./rigs/bloub": {
       "types": "./dist/rigs/bloub/index.d.ts",
       "import": "./dist/rigs/bloub/index.js"

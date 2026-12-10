@@ -1,0 +1,258 @@
+{
+  "name": "Tabby Stripes",
+  "id": "tabby-stripes",
+  "mount": "body.pattern",
+  "slot": "body.surface",
+  "scene": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "bib-outer",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.42 C -0.26 0.40 -0.52 0.52 -0.60 0.78 C -0.66 0.98 -0.62 1.24 -0.56 1.50 L 0.56 1.50 C 0.62 1.24 0.66 0.98 0.60 0.78 C 0.52 0.52 0.26 0.40 0 0.42 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.06
+        }
+      },
+      {
+        "id": "bib-mid",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.48 C -0.22 0.46 -0.44 0.58 -0.51 0.82 C -0.56 1.00 -0.52 1.24 -0.46 1.48 L 0.46 1.48 C 0.52 1.24 0.56 1.00 0.51 0.82 C 0.44 0.58 0.22 0.46 0 0.48 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.10
+        }
+      },
+      {
+        "id": "bib",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0 0.54 C -0.18 0.52 -0.36 0.64 -0.42 0.86 C -0.46 1.02 -0.42 1.24 -0.38 1.46 L 0.38 1.46 C 0.42 1.24 0.46 1.02 0.42 0.86 C 0.36 0.64 0.18 0.52 0 0.54 Z"
+        },
+        "attrs": {
+          "fill": "surface-light",
+          "opacity": 0.16
+        }
+      },
+      {
+        "id": "forehead-c-soft",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.105 -1.42 C -0.095 -0.96 -0.075 -0.60 -0.062 -0.43 C -0.052 -0.32 0.052 -0.32 0.062 -0.43 C 0.075 -0.60 0.095 -0.96 0.105 -1.42 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "forehead-c",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.085 -1.42 C -0.076 -0.96 -0.058 -0.61 -0.046 -0.44 C -0.038 -0.35 0.038 -0.35 0.046 -0.44 C 0.058 -0.61 0.076 -0.96 0.085 -1.42 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.90
+        }
+      },
+      {
+        "id": "forehead-l-soft",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.38 -1.40 C -0.38 -0.95 -0.41 -0.64 -0.42 -0.45 C -0.425 -0.34 -0.315 -0.32 -0.275 -0.42 C -0.22 -0.61 -0.19 -0.94 -0.18 -1.40 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "forehead-l",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -0.355 -1.40 C -0.355 -0.95 -0.385 -0.65 -0.395 -0.46 C -0.40 -0.37 -0.32 -0.355 -0.29 -0.435 C -0.24 -0.62 -0.21 -0.94 -0.205 -1.40 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.90
+        }
+      },
+      {
+        "id": "forehead-r-soft",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.38 -1.40 C 0.38 -0.95 0.41 -0.64 0.42 -0.45 C 0.425 -0.34 0.315 -0.32 0.275 -0.42 C 0.22 -0.61 0.19 -0.94 0.18 -1.40 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "forehead-r",
+        "curveZ": -0.18,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 0.355 -1.40 C 0.355 -0.95 0.385 -0.65 0.395 -0.46 C 0.40 -0.37 0.32 -0.355 0.29 -0.435 C 0.24 -0.62 0.21 -0.94 0.205 -1.40 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.90
+        }
+      },
+      {
+        "id": "cheek-l1-soft",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.42 -0.16 C -1.04 -0.16 -0.78 -0.125 -0.59 -0.075 C -0.495 -0.045 -0.495 0.05 -0.60 0.062 C -0.79 0.078 -1.04 0.068 -1.42 0.05 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.22
+        }
+      },
+      {
+        "id": "cheek-l1",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.42 -0.135 C -1.04 -0.135 -0.78 -0.105 -0.60 -0.055 C -0.525 -0.032 -0.525 0.035 -0.61 0.045 C -0.80 0.06 -1.04 0.05 -1.42 0.032 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.88
+        }
+      },
+      {
+        "id": "cheek-l2-soft",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.42 0.10 C -1.06 0.11 -0.82 0.135 -0.65 0.165 C -0.555 0.188 -0.555 0.275 -0.65 0.29 C -0.84 0.312 -1.08 0.302 -1.42 0.29 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.22
+        }
+      },
+      {
+        "id": "cheek-l2",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.42 0.125 C -1.06 0.135 -0.82 0.155 -0.66 0.185 C -0.585 0.202 -0.585 0.26 -0.66 0.275 C -0.84 0.292 -1.08 0.282 -1.42 0.27 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.86
+        }
+      },
+      {
+        "id": "cheek-r1-soft",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 1.42 -0.16 C 1.04 -0.16 0.78 -0.125 0.59 -0.075 C 0.495 -0.045 0.495 0.05 0.60 0.062 C 0.79 0.078 1.04 0.068 1.42 0.05 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.22
+        }
+      },
+      {
+        "id": "cheek-r1",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 1.42 -0.135 C 1.04 -0.135 0.78 -0.105 0.60 -0.055 C 0.525 -0.032 0.525 0.035 0.61 0.045 C 0.80 0.06 1.04 0.05 1.42 0.032 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.88
+        }
+      },
+      {
+        "id": "cheek-r2-soft",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 1.42 0.10 C 1.06 0.11 0.82 0.135 0.65 0.165 C 0.555 0.188 0.555 0.275 0.65 0.29 C 0.84 0.312 1.08 0.302 1.42 0.29 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.22
+        }
+      },
+      {
+        "id": "cheek-r2",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 1.42 0.125 C 1.06 0.135 0.82 0.155 0.66 0.185 C 0.585 0.202 0.585 0.26 0.66 0.275 C 0.84 0.292 1.08 0.282 1.42 0.27 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.86
+        }
+      },
+      {
+        "id": "flank-l",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M -1.42 0.36 C -1.10 0.37 -0.90 0.39 -0.78 0.415 C -0.71 0.43 -0.71 0.48 -0.78 0.495 C -0.92 0.515 -1.12 0.51 -1.42 0.50 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.78
+        }
+      },
+      {
+        "id": "flank-r",
+        "curveZ": -0.12,
+        "fadeDepth": [0.02, 0.22],
+        "geometry": {
+          "kind": "path",
+          "d": "M 1.42 0.36 C 1.10 0.37 0.90 0.39 0.78 0.415 C 0.71 0.43 0.71 0.48 0.78 0.495 C 0.92 0.515 1.12 0.51 1.42 0.50 Z"
+        },
+        "attrs": {
+          "fill": "surface-stripe",
+          "opacity": 0.78
+        }
+      }
+    ]
+  }
+}

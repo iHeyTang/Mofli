@@ -17,12 +17,18 @@ import {
   X,
   Shuffle,
   Download,
+  Image as ImageIcon,
+  Film,
+  Share2,
+  Mic,
+  Radio,
+  Keyboard,
+  EyeOff,
 } from "lucide-react";
 import {
   catalog,
   parts,
-  expressionOptions,
-  monochromePresets,
+  characterPresets,
   presetNames,
   accessoryLabel,
 } from "./catalog.js";
@@ -35,7 +41,16 @@ import {
   PetStage,
   PlaybackSlider,
 } from "./components.js";
+const ACCESSORY_COLOR_SWATCHES: readonly { name: string; hex: string }[] = [
+  { name: "石榴红", hex: "#d85c5c" },
+  { name: "落日橘", hex: "#e0824a" },
+  { name: "蜂蜜黄", hex: "#dfa547" },
+  { name: "海沫青", hex: "#3caea6" },
+  { name: "晴空蓝", hex: "#4492d6" },
+  { name: "蔷薇粉", hex: "#db6795" },
+];
 const mountNames: Record<string, string> = {
+  "body.pattern": "身体花纹",
   "head.crown": "头顶中央",
   "head.sides": "耳饰",
   "head.eyes": "眼部",
@@ -45,23 +60,40 @@ const mountNames: Record<string, string> = {
   "head.cheeks": "双颊",
   "head.lower.sides": "下缘两侧",
   "character.orbit": "角色环绕",
+  "character.prop": "互动道具",
+};
+const materialNames: Record<string, string> = {
+  matte: "哑光",
+  fluffy: "毛茸茸",
+  felt: "羊毛毡",
+  velvet: "丝绒",
+  clay: "软陶",
+  vinyl: "磨砂",
+  ceramic: "素陶",
+  paper: "版画",
 };
 function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
   const m = useModel();
   const [selectedTab, setTab] = useState<"skins" | "parts">("skins");
   const tab = mode ?? selectedTab;
-  const availablePresets = monochromePresets
+  const availablePresets = characterPresets
     .map((preset) => {
       const entry = catalog.find((c) =>
         c.skins.some((s) => s.id === preset.skinId),
       );
-      const skin = entry?.skins.find((s) => s.id === preset.skinId);
+      const baseSkin = entry?.skins.find((s) => s.id === preset.skinId);
       const resolved = preset.attachments.map((ref) => ({
         id: ref.id,
         parameters: ref.parameters,
+        color: ref.color,
         attachment: parts.find((p) => p.attachment.id === ref.type)?.attachment,
       }));
-      if (!entry || !skin || resolved.some((r) => !r.attachment)) return null;
+      if (!entry || !baseSkin || resolved.some((r) => !r.attachment)) return null;
+      const skin = {
+        ...baseSkin,
+        colors: { ...baseSkin.colors, ...(preset.colors ?? {}) },
+        variants: { ...(baseSkin.variants ?? {}), ...(preset.variants ?? {}) },
+      };
       return {
         preset,
         rig: entry.rig,
@@ -69,6 +101,7 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
         attachments: resolved as {
           id: string;
           parameters?: Record<string, number>;
+          color?: string;
           attachment: NonNullable<(typeof resolved)[number]["attachment"]>;
         }[],
       };
@@ -76,6 +109,8 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
     .filter((item): item is NonNullable<typeof item> => item !== null);
   const currentSignature = [
     m.skin.id,
+    (m.skin.colors.body ?? "").toLowerCase(),
+    m.skin.variants?.material ?? "matte",
     ...m.attachments.map((a) => a.type).sort(),
   ].join("|");
 
@@ -194,9 +229,9 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
             ))}
           </div>
           {availablePresets.length > 0 && (
-            <section className="preset-section" aria-label="黑白形象预设">
+            <section className="preset-section" aria-label="形象预设">
               <div className="section-caption preset-heading">
-                <span>黑白形象预设</span>
+                <span>形象预设</span>
                 <Action
                   id="shuffle-character"
                   title="随机生成形象"
@@ -208,8 +243,11 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
               </div>
               <div className="preset-list">
                 {availablePresets.map(({ preset, rig, skin, attachments }) => {
+                  const mat = skin.variants?.material ?? "matte";
                   const sig = [
                     preset.skinId,
+                    (skin.colors.body ?? "").toLowerCase(),
+                    mat,
                     ...preset.attachments.map((a) => a.type).sort(),
                   ].join("|");
                   const active = currentSignature === sig;
@@ -221,6 +259,7 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                       className="preset-tile"
                       data-preset={preset.id}
                       aria-pressed={active}
+                      title={`${label} · ${materialNames[mat] ?? mat}`}
                       onClick={() => m.applyPreset(preset)}
                     >
                       <Thumbnail
@@ -323,9 +362,22 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                           {enabled ? (
                             <Thumbnail
                               rig={m.entry.rig}
-                              skin={m.skin}
+                              skin={
+                                a.slot === "body.surface" ||
+                                a.slot === "stage.under-hands" ||
+                                a.slot === "stage.over-hands"
+                                  ? {
+                                      ...m.skin,
+                                      variants: {
+                                        ...(m.skin.variants ?? {}),
+                                        material: "matte",
+                                      },
+                                    }
+                                  : m.skin
+                              }
                               pose={{ state: 0 }}
                               attachment={a}
+                              attachmentColor={checked ? worn?.color : undefined}
                               accessoryOnly
                             />
                           ) : (
@@ -335,6 +387,59 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
                       );
                     })}
                   </div>
+                  {selected && worn && (
+                    <div
+                      className="accessory-color-bar"
+                      role="group"
+                      aria-label={`${accessoryLabel(selected.attachment.id, selected.name)}配色`}
+                    >
+                      <div className="accessory-color-head">
+                        <span>饰品配色</span>
+                        <div className="accessory-color-controls">
+                          <button
+                            type="button"
+                            className="accessory-color-follow"
+                            aria-pressed={!worn.color}
+                            onClick={() =>
+                              m.partColor(selected.attachment.id, undefined)
+                            }
+                          >
+                            随主体
+                          </button>
+                          <input
+                            className="accessory-color-picker"
+                            type="color"
+                            aria-label={`${accessoryLabel(selected.attachment.id, selected.name)}自定义颜色`}
+                            value={worn.color ?? m.skin.colors.body ?? "#20231f"}
+                            onChange={(e) =>
+                              m.partColor(selected.attachment.id, e.target.value)
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div className="accessory-color-swatches">
+                        {ACCESSORY_COLOR_SWATCHES.map((swatch) => {
+                          const active =
+                            worn.color?.toLowerCase() === swatch.hex.toLowerCase();
+                          return (
+                            <button
+                              key={swatch.hex}
+                              type="button"
+                              className="color-swatch"
+                              data-accessory-color={swatch.hex}
+                              style={{ backgroundColor: swatch.hex }}
+                              title={`${swatch.name} ${swatch.hex.toUpperCase()}`}
+                              aria-label={`饰品颜色：${swatch.name}`}
+                              aria-pressed={active}
+                              onClick={() =>
+                                m.partColor(selected.attachment.id, swatch.hex)
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {selected &&
                     worn &&
                     Object.entries(selected.attachment.parameters ?? {}).map(
@@ -399,6 +504,7 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
   const labels: Record<string, string> = {
     bodyWidth: "体宽",
     bodyHeight: "体高",
+    pawSize: "团团手大小",
     eyeWidth: "眼宽",
     eyeHeight: "眼高",
     eyeSpacing: "眼间距",
@@ -657,6 +763,29 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </div>
           </div>
         )}
+        {m.entry.rig.variants?.hands && (
+          <div className="inspector-control-group">
+            <span className="inspector-field-label">肢体挂载 · 团团手</span>
+            <div className="segmented" role="group" aria-label="团团手开关">
+              {(
+                [
+                  ["none", "关闭"],
+                  ["paws", "开启团团手"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  data-hands={value}
+                  aria-pressed={(m.skin.variants?.hands ?? "none") === value}
+                  onClick={() => m.setVariant("hands", value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {Object.entries(m.entry.rig.parameters)
           .filter(
             ([k]) =>
@@ -666,7 +795,8 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
                 "faceYaw",
                 "facePitch",
                 "faceRoll",
-              ].includes(k),
+              ].includes(k) &&
+              (k !== "pawSize" || (m.skin.variants?.hands ?? "none") === "paws"),
           )
           .map(([k, r]) => (
             <Range
@@ -709,7 +839,10 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             const entry = parts.find((p) => p.attachment.id === a.type)!;
             return (
               <div key={a.id} className="assembly-row">
-                <span className="assembly-dot" />
+                <span
+                  className="assembly-dot"
+                  style={a.color ? { backgroundColor: a.color } : undefined}
+                />
                 {accessoryLabel(a.type, entry.name)}
                 <Action title="移除饰品" onPress={() => m.wear(a.type, false)}>
                   <X size={12} />
@@ -731,7 +864,6 @@ type ActionGroup = {
 };
 const ACTION_GROUPS: readonly ActionGroup[] = [
   { id: "all", label: "全部", scenes: null },
-  { id: "cue", label: "标志", scenes: ["cue"] },
   { id: "body", label: "肢体", scenes: ["body"] },
   { id: "effect", label: "特效", scenes: ["effect"] },
 ];
@@ -782,10 +914,10 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
         ?.querySelector('[aria-pressed="true"]')
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab, m.selectedItem, m.cycling]);
-  const expressions = expressionOptions;
+  const expressions = m.expressions;
   const actionGroups = ACTION_GROUPS;
   const currentGroup = actionGroups.find((g) => g.id === actionGroup);
-  const visibleStates = m.states
+  const visibleActions = m.actionStates
     .map((state, originalIndex) => ({ state, originalIndex }))
     .filter(
       ({ state }) =>
@@ -793,7 +925,14 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
         currentGroup.scenes.includes(state.scene ?? "effect"),
     );
   const activeState = m.states.find((s) => s.index === m.pose.state);
-  const showFilters = tab === "state" && m.states.length > 8;
+  const activeStatus =
+    m.activeIntent === "speaking"
+      ? m.statusStates.find((s) => s.id === "speaking")
+      : m.statusStates.find((s) => s.index === m.pose.state);
+  const activeBadge =
+    activeStatus ??
+    (activeState && activeState.index > 0 ? activeState : undefined);
+  const showFilters = tab === "state" && m.actionStates.length > 8;
   const actionFilters = showFilters ? (
     <div className="action-filters" role="group" aria-label="动作场景筛选">
       {actionGroups.map((group) => (
@@ -809,13 +948,63 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
       ))}
     </div>
   ) : null;
+  const statusTools =
+    tab === "status" ? (
+      <div className="dock-status-tools">
+        <button
+          type="button"
+          id="desk-input-toggle"
+          className="dock-mic-btn"
+          aria-pressed={m.deskInputActive}
+          title="开启或关闭实时键盘与鼠标轨迹联动"
+          onClick={(e) => {
+            m.toggleDeskInput();
+            e.currentTarget.blur();
+          }}
+        >
+          <Keyboard size={12} />
+          <span>{m.deskInputActive ? "停止联动" : "键鼠联动"}</span>
+        </button>
+        <button
+          type="button"
+          id="privacy-shield-toggle"
+          className="dock-mic-btn"
+          aria-pressed={m.privacyPreview}
+          title="预览密码输入时的隐私捂眼姿态"
+          onClick={(e) => {
+            m.togglePrivacyPreview();
+            e.currentTarget.blur();
+          }}
+        >
+          <EyeOff size={12} />
+          <span>{m.privacyPreview ? "解除捂眼" : "隐私捂眼"}</span>
+        </button>
+        <button
+          type="button"
+          id="mic-action"
+          className="dock-mic-btn"
+          aria-pressed={m.micActive}
+          title="开启或关闭麦克风实时语音律动"
+          onClick={() => void m.toggleMic()}
+        >
+          <Mic size={12} />
+          <span>{m.micActive ? "停止收音" : "语音律动"}</span>
+        </button>
+      </div>
+    ) : null;
   const choices = (
     <div
       className="motion-strip"
-      id={tab === "state" ? "states" : tab + "-choices"}
+      id={
+        tab === "state"
+          ? "states"
+          : tab === "status"
+            ? "statuses"
+            : tab + "-choices"
+      }
     >
       {tab === "state"
-        ? visibleStates.map(({ state: s, originalIndex }) => (
+        ? visibleActions.map(({ state: s, originalIndex }) => (
             <button
               key={s.id}
               data-state={s.id}
@@ -833,33 +1022,58 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
               <span>{s.name}</span>
             </button>
           ))
-        : m.items.map((s, i) => (
-            <button
-              key={i}
-              data-expression={s.index}
-              aria-label={s.name}
-              className="motion-tile"
-              aria-pressed={m.selectedItem === i}
-              onClick={() => m.selectItem(i)}
-            >
-              <Thumbnail
-                rig={m.entry.rig}
-                skin={m.skin}
-                config={m.config}
-                pose={{
-                  state: 0,
-                  expression: s.index,
-                }}
-              />
-              <span>{s.name}</span>
-            </button>
-          ))}
+        : tab === "status"
+          ? m.statusStates.map((s, originalIndex) => (
+              <button
+                key={s.id}
+                data-state={s.id}
+                data-status={s.id}
+                className="motion-tile"
+                aria-pressed={m.selectedItem === originalIndex}
+                onClick={() => m.selectItem(originalIndex)}
+              >
+                <Thumbnail
+                  rig={m.entry.rig}
+                  skin={m.skin}
+                  config={m.config}
+                  pose={{
+                    ...m.pose,
+                    state: s.intent ? 0 : s.index,
+                  }}
+                  intent={s.intent}
+                  time={s.posterTime}
+                />
+                <span>{s.name}</span>
+              </button>
+            ))
+          : m.items.map((s, i) => (
+              <button
+                key={i}
+                data-expression={s.index}
+                aria-label={s.name}
+                className="motion-tile"
+                aria-pressed={m.selectedItem === i}
+                onClick={() => m.selectItem(i)}
+              >
+                <Thumbnail
+                  rig={m.entry.rig}
+                  skin={m.skin}
+                  config={m.config}
+                  pose={{
+                    state: 0,
+                    expression: s.index,
+                  }}
+                />
+                <span>{s.name}</span>
+              </button>
+            ))}
     </div>
   );
   if (compact)
     return (
       <section className="motion-dock" ref={dock}>
         {actionFilters}
+        {statusTools}
         {choices}
       </section>
     );
@@ -929,20 +1143,27 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
                 </Tabs.Tab>
               )}
               <Tabs.Tab id="state">
-                动作 <Chip size="sm">{m.states.length}</Chip>
+                动作 <Chip size="sm">{m.actionStates.length}</Chip>
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="status">
+                状态 <Chip size="sm">{m.statusStates.length}</Chip>
                 <Tabs.Indicator />
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.ListContainer>
           {actionFilters}
-          {tab === "expression" && activeState && activeState.index > 0 && (
+          {statusTools}
+          {tab === "expression" && activeBadge && (
             <button
               type="button"
               className="dock-combo-pill"
-              title="点击恢复待机动作"
-              onClick={() => m.state(0)}
+              title="点击恢复待机"
+              onClick={() => m.resetToIdle()}
             >
-              <span>动作：{activeState.name}</span>
+              <span>
+                {activeStatus ? "状态" : "动作"}：{activeBadge.name}
+              </span>
               <X size={11} />
             </button>
           )}
@@ -950,6 +1171,87 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
         <Tabs.Panel id={tab}>{choices}</Tabs.Panel>
       </Tabs>
     </section>
+  );
+}
+function PropStageBar() {
+  const m = useModel();
+  const spec = m.activePropSpec;
+  if (!spec) return null;
+  const showDemo = m.propDemoActive && !m.deskInputActive && !m.privacyPreview;
+  return (
+    <div
+      className="prop-stage-bar"
+      role="toolbar"
+      aria-label={`${spec.label}互动体验`}
+    >
+      <span className="prop-stage-name">
+        <span
+          className={showDemo ? "prop-live-dot is-live" : "prop-live-dot"}
+          aria-hidden="true"
+        />
+        {spec.label}
+      </span>
+      <i />
+      <button
+        type="button"
+        id="prop-demo-toggle"
+        className="prop-stage-btn"
+        aria-pressed={m.propDemoActive}
+        title="循环演示当前互动道具的专属交互动画"
+        onClick={(e) => {
+          m.togglePropDemo();
+          e.currentTarget.blur();
+        }}
+      >
+        {m.propDemoActive ? <Pause size={11} /> : <Play size={11} />}
+        <span>{m.propDemoActive ? "停止演示" : "自动演示"}</span>
+      </button>
+      {spec.actions.map((action) => (
+        <button
+          key={action.id}
+          type="button"
+          data-prop-action={action.id}
+          className="prop-stage-btn"
+          title={action.title}
+          onClick={(e) => {
+            m.triggerPropAction(action.id);
+            e.currentTarget.blur();
+          }}
+        >
+          <Sparkles size={11} />
+          <span>{action.label}</span>
+        </button>
+      ))}
+      <i />
+      <button
+        type="button"
+        id="stage-desk-input-toggle"
+        className="prop-stage-btn"
+        aria-pressed={m.deskInputActive}
+        title="开启后直接用你的真实键盘和鼠标控制当前道具"
+        onClick={(e) => {
+          m.toggleDeskInput();
+          e.currentTarget.blur();
+        }}
+      >
+        <Keyboard size={11} />
+        <span>{m.deskInputActive ? "键鼠接管中" : "键鼠联动"}</span>
+      </button>
+      <button
+        type="button"
+        id="stage-privacy-toggle"
+        className="prop-stage-btn"
+        aria-pressed={m.privacyPreview}
+        title="预览输入密码时的隐私捂眼姿态"
+        onClick={(e) => {
+          m.togglePrivacyPreview();
+          e.currentTarget.blur();
+        }}
+      >
+        <EyeOff size={11} />
+        <span>{m.privacyPreview ? "解除捂眼" : "隐私捂眼"}</span>
+      </button>
+    </div>
   );
 }
 export function Workshop() {
@@ -965,11 +1267,13 @@ export function Workshop() {
     { id: "properties", label: "属性", icon: SlidersHorizontal },
     { id: "expression", label: "表情", icon: Smile },
     { id: "state", label: "动作", icon: Play },
+    { id: "status", label: "状态", icon: Radio },
   ];
   const chooseTab = (id: string) => {
     setMobileTab(id);
     if (
       id === "state" ||
+      id === "status" ||
       (id === "expression" && m.entry.rig.poseParameters?.expression)
     ) {
       if (m.sequence !== id) m.selectSequence(id);
@@ -986,6 +1290,7 @@ export function Workshop() {
     if (
       isMobile &&
       (mobileTab === "state" ||
+        mobileTab === "status" ||
         (mobileTab === "expression" &&
           m.entry.rig.poseParameters?.expression)) &&
       m.sequence !== mobileTab
@@ -1001,6 +1306,7 @@ export function Workshop() {
       )}
       <section className="workspace" aria-label={`${m.skin.name} 宠物预览`}>
         <div className="preview-frame">
+          <PropStageBar />
           <PetStage />
           <div className="canvas-tools">
             <Action
@@ -1032,6 +1338,25 @@ export function Workshop() {
               <span className="tool-label">随机搭配</span>
             </Action>
             <Action
+              id="quick-export-png"
+              title="导出透明 PNG"
+              onPress={() => void m.exportPng()}
+            >
+              <ImageIcon size={14} />
+              <span className="tool-label">PNG</span>
+            </Action>
+            <Action
+              id="quick-export-gif"
+              title="导出动态 GIF"
+              disabled={m.exportingGif}
+              onPress={() => void m.exportGif()}
+            >
+              <Film size={14} />
+              <span className="tool-label">
+                {m.exportingGif ? "生成中" : "GIF"}
+              </span>
+            </Action>
+            <Action
               id="quick-export-svg"
               title="导出 SVG"
               onPress={() => {
@@ -1041,6 +1366,14 @@ export function Workshop() {
             >
               <Download size={14} />
               <span className="tool-label">SVG</span>
+            </Action>
+            <Action
+              id="quick-share-pet"
+              title="复制分享链接"
+              onPress={() => void m.copyShareUrl()}
+            >
+              <Share2 size={14} />
+              <span className="tool-label">分享</span>
             </Action>
             <i />
             <Action
@@ -1120,6 +1453,12 @@ export function Workshop() {
                 <MotionDock compact />
               </>
             )}
+            {mobileTab === "status" && (
+              <>
+                <div className="panel-heading">选择状态</div>
+                <MotionDock compact />
+              </>
+            )}
           </div>
           <div className="mobile-tabs" role="tablist" aria-label="宠物编辑">
             {mobileTabs.map(({ id, label, icon: Icon }, index) => (
@@ -1133,15 +1472,16 @@ export function Workshop() {
                 tabIndex={mobileTab === id ? 0 : -1}
                 onClick={() => chooseTab(id)}
                 onKeyDown={(event) => {
+                  const total = mobileTabs.length;
                   const next =
                     event.key === "ArrowRight"
-                      ? (index + 1) % 5
+                      ? (index + 1) % total
                       : event.key === "ArrowLeft"
-                        ? (index + 4) % 5
+                        ? (index + total - 1) % total
                         : event.key === "Home"
                           ? 0
                           : event.key === "End"
-                            ? 4
+                            ? total - 1
                             : -1;
                   if (next >= 0) {
                     event.preventDefault();
