@@ -1,5 +1,21 @@
 # @mofli/studio
 
+## 0.4.0
+
+### Minor Changes
+
+- Add companion physics, 3D-projected paws mount, interactive stage props, developer SDK primitives, and curated color-and-material character presets:
+
+  - **@mofli/core**: Add 2nd-order spring physics (`Spring1D`, `Spring2D`, `SecondaryMotionSolver`), petting gesture recognition, idle-doze companion life rhythm, AI Agent adapter (`createAgentAdapter`, `agentStateProfile`), Web Audio reactivity, `<mofli-pet>` Web Component, React component factory, floating bubble widget (`createFloatingPet`), input/activity protocol (`InputActivityTracker`, `HandPoseGuide` with `coupledLift`, `createDomActivityBridge`, `classifyKeyboardCode`, privacy cover-eyes shield), per-accessory accent colors, stable slot layering, and WebGL2 surface-material rendering with Fresnel rim sheen for mounted paws.
+  - **@mofli/grove**: Add toggleable 3D-projected paws mount (`hands: "paws"`) on the unified Bloub rig; add `@mofli/grove/desk` with 11 reactive stage props (`desk-workstation`, `desk-laptop`, `desk-tablet`, `prop-guitar`, `prop-gamepad`, `prop-synth`, `prop-book`, `prop-mug`, `prop-mic`, `prop-muyu`, `prop-camera`) featuring floating keycaps, concurrent accelerating animations under rapid keyboard/mouse input, coupled paw-and-prop lift, and audio/privacy reactions; expand accessories to 53 items with stackable `body.surface` coat patterns and refined `forehead-crescent`; upgrade all 18 character presets and seeded randomizer with curated body colors and materials.
+  - **@mofli/studio**: Add interactive stage prop demo/action controls and live keyboard/mouse takeover, organize the dock into Expression / Action / Status tabs, add per-accessory accent color picking, paws mount toggle, color-and-material character preset thumbnails, PNG / animated GIF export, and shareable URLs.
+
+### Patch Changes
+
+- Updated dependencies
+  - @mofli/core@0.4.0
+  - @mofli/grove@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
