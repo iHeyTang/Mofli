@@ -419,3 +419,188 @@ test("createSvgRenderer webkitMirror aligns with SVG screen geometry under ances
   }
   expect(errors).toEqual([]);
 });
+
+test("createSvgRenderer webkitMirror preserves full 6-layer z-order for over-hands laptop/keycaps, under-hands keyboard, and behind-body accessories", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/reference.html");
+  const root = process.cwd();
+
+  const res = await page.evaluate(async (root) => {
+    const { PetEngine, composeAttachments } = await import(
+      "/@fs" + root + "/packages/core/src/index.ts"
+    );
+    const { createSvgRenderer } = await import(
+      "/@fs" + root + "/packages/core/src/browser.ts"
+    );
+    const { bloubRig, doughSkin, deskLaptop, deskWorkstation, parts } = await import(
+      "/@fs" + root + "/packages/grove/src/index.ts"
+    );
+    const angelWings = parts.find(
+      (p: { attachment: { id: string } }) => p.attachment.id === "angel-wings",
+    )!.attachment;
+
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText =
+      "position:fixed;left:40px;top:40px;transform:scale(0.6);transform-origin:top left;";
+    const host = document.createElement("div");
+    host.style.cssText = "width:300px;height:300px;position:relative;";
+    wrapper.append(host);
+    document.body.append(wrapper);
+
+    const fluffySkin = {
+      ...doughSkin,
+      variants: { ...(doughSkin.variants ?? {}), material: "fluffy", hands: "paws" },
+    };
+    const engine = new PetEngine(bloubRig, fluffySkin, { pose: { state: 0 } });
+    engine.handle(
+      { type: "input.key", hand: "right", pos: { x: 0.3, y: 0 }, label: "A", pressed: true },
+      1.0,
+    );
+    const renderer = createSvgRenderer(host, {
+      surfaceMode: "canvas",
+      webkitMirror: true,
+    });
+    renderer.svg.style.cssText += ";width:100%;height:100%;display:block;";
+
+    const flatBehindHalo = {
+      id: "flat-behind-halo",
+      mount: "head.crown",
+      slot: "head.behind",
+      parameters: {},
+      sample: () => [
+        {
+          id: "bh-ring",
+          kind: "ellipse" as const,
+          surface: "none" as const,
+          attrs: {
+            cx: 0,
+            cy: 0,
+            rx: 0.4,
+            ry: 0.2,
+            fill: "none",
+            stroke: "#222222",
+            "stroke-width": 0.05,
+          },
+        },
+      ],
+    };
+
+    // Case 1: Fluffy + paws + flat behind halo (underSvg z=0) + angel-wings (behind mirror z=1) + body (z=2) + main svg (z=3) + paws (overlay mirror z=4) + mini laptop & keycap (overSvg z=5)
+    const laptopFrame = composeAttachments(
+      engine.sample(1.12),
+      [
+        { id: "halo", attachment: flatBehindHalo },
+        { id: "wings", attachment: angelWings },
+        { id: "lp", attachment: deskLaptop },
+      ],
+      1.12,
+    );
+    renderer.render(laptopFrame);
+
+    const underSvg = host.querySelector<SVGSVGElement>('svg[data-mofli-surface-svg="under"]');
+    const overSvg = host.querySelector<SVGSVGElement>('svg[data-mofli-surface-svg="over"]');
+    const behindMirror = host.querySelector<HTMLCanvasElement>('canvas[data-mofli-surface-mirror="behind"]');
+    const bodyMirror = host.querySelector<HTMLCanvasElement>('canvas[data-mofli-surface-mirror="body"]');
+    const overlayMirror = host.querySelector<HTMLCanvasElement>('canvas[data-mofli-surface-mirror="overlay"]');
+
+    const z = (el: Element | null) => (el ? Number(getComputedStyle(el).zIndex) : -1);
+    const mainRect = renderer.svg.getBoundingClientRect();
+    const overRect = overSvg?.getBoundingClientRect();
+    const underRect = underSvg?.getBoundingClientRect();
+    const rectDiff = (a: DOMRect, b: DOMRect | undefined) =>
+      b
+        ? Math.max(
+            Math.abs(a.left - b.left),
+            Math.abs(a.top - b.top),
+            Math.abs(a.width - b.width),
+            Math.abs(a.height - b.height),
+          )
+        : 999;
+
+    const laptopCheck = {
+      underZ: z(underSvg),
+      behindZ: z(behindMirror),
+      bodyZ: z(bodyMirror),
+      mainZ: z(renderer.svg),
+      overlayZ: z(overlayMirror),
+      overZ: z(overSvg),
+      underHasHalo: Boolean(underSvg?.querySelector("ellipse")),
+      behindVisible: behindMirror?.style.display === "block",
+      overHasLaptopAndKeycap: (overSvg?.querySelectorAll("path,ellipse,line").length ?? 0) >= 6,
+      overAlignErr: rectDiff(mainRect, overRect),
+      underAlignErr: rectDiff(mainRect, underRect),
+      hostIsolation: getComputedStyle(host).isolation,
+    };
+
+    // Case 2: Mechanical keyboard (stage.under-hands) + floating keycap (stage.over-hands)
+    const kbFrame = composeAttachments(
+      engine.sample(1.12),
+      [{ id: "kb", attachment: deskWorkstation }],
+      1.12,
+    );
+    renderer.render(kbFrame);
+    const kbCheck = {
+      underHidden: underSvg?.style.display === "none",
+      mainHasKeyboard: renderer.svg.querySelectorAll("path,ellipse,line").length > 10,
+      overHasFloatingKeycapOnly:
+        (overSvg?.querySelectorAll("path").length ?? 0) >= 3 &&
+        (overSvg?.querySelectorAll("path").length ?? 0) <= 6,
+      overVisible: overSvg?.style.display === "block",
+    };
+
+    // Case 3: Switching back to matte collapses all mirrors & extra SVG layers back to main svg
+    const matteEngine = new PetEngine(
+      bloubRig,
+      { ...doughSkin, variants: { ...(doughSkin.variants ?? {}), material: "matte", hands: "paws" } },
+      { pose: { state: 0 } },
+    );
+    matteEngine.handle(
+      { type: "input.key", hand: "right", pos: { x: 0.3, y: 0 }, label: "A", pressed: true },
+      1.0,
+    );
+    renderer.render(
+      composeAttachments(matteEngine.sample(1.12), [{ id: "lp", attachment: deskLaptop }], 1.12),
+    );
+    const matteCheck = {
+      overHidden: overSvg?.style.display === "none",
+      underHidden: underSvg?.style.display === "none",
+      bodyHidden: bodyMirror?.style.display === "none",
+      overlayHidden: overlayMirror?.style.display === "none",
+      mainHasAllShapes: renderer.svg.querySelectorAll("path,ellipse,line").length >= 10,
+    };
+
+    renderer.destroy();
+    const leftover = host.querySelectorAll("svg, canvas").length;
+    wrapper.remove();
+    return { laptopCheck, kbCheck, matteCheck, leftover };
+  }, root);
+
+  expect(res.laptopCheck.hostIsolation).toBe("isolate");
+  expect(res.laptopCheck.underZ).toBeLessThan(res.laptopCheck.behindZ);
+  expect(res.laptopCheck.behindZ).toBeLessThan(res.laptopCheck.bodyZ);
+  expect(res.laptopCheck.bodyZ).toBeLessThan(res.laptopCheck.mainZ);
+  expect(res.laptopCheck.mainZ).toBeLessThan(res.laptopCheck.overlayZ);
+  expect(res.laptopCheck.overlayZ).toBeLessThan(res.laptopCheck.overZ);
+  expect(res.laptopCheck.underHasHalo).toBe(true);
+  expect(res.laptopCheck.behindVisible).toBe(true);
+  expect(res.laptopCheck.overHasLaptopAndKeycap).toBe(true);
+  expect(res.laptopCheck.overAlignErr).toBeLessThan(0.5);
+  expect(res.laptopCheck.underAlignErr).toBeLessThan(0.5);
+
+  expect(res.kbCheck.underHidden).toBe(true);
+  expect(res.kbCheck.mainHasKeyboard).toBe(true);
+  expect(res.kbCheck.overHasFloatingKeycapOnly).toBe(true);
+  expect(res.kbCheck.overVisible).toBe(true);
+
+  expect(res.matteCheck.overHidden).toBe(true);
+  expect(res.matteCheck.underHidden).toBe(true);
+  expect(res.matteCheck.bodyHidden).toBe(true);
+  expect(res.matteCheck.overlayHidden).toBe(true);
+  expect(res.matteCheck.mainHasAllShapes).toBe(true);
+
+  expect(res.leftover).toBe(0);
+  expect(errors).toEqual([]);
+});
