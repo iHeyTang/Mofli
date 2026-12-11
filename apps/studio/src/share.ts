@@ -1,4 +1,4 @@
-import type { PetConfig } from "@mofli/core";
+import type { PetConfig, SurfaceMark } from "@mofli/core";
 import { catalog, registry } from "./catalog.js";
 
 interface ShareAttachmentV1 {
@@ -7,12 +7,20 @@ interface ShareAttachmentV1 {
   c?: string;
 }
 
+interface ShareDesignV1 {
+  m?: string;
+  s?: unknown;
+}
+
 interface SharePayloadV1 {
   v: 1;
   s: string;
+  sid?: string;
   n?: string;
   c?: Record<string, string>;
   var?: Record<string, string>;
+  d?: ShareDesignV1;
+  mk?: SurfaceMark[];
   rc?: Record<string, number>;
   p?: Record<string, number>;
   a?: ShareAttachmentV1[];
@@ -40,10 +48,18 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 /** Encode a PetConfig into a compact, diff-based URL-safe token. */
 export function encodeSharePet(config: PetConfig): string {
   const entry = catalog.find((e) => e.rig.id === config.skin.rig) ?? catalog[0]!;
+  const skinDesign = config.skin.design as { motion?: string; shapeSpec?: unknown } | undefined;
   const base =
-    entry.skins.find((s) => s.id === config.skin.id) ?? entry.skins[0]!;
+    entry.skins.find((s) => s.id === config.skin.id) ??
+    (skinDesign?.shapeSpec
+      ? entry.skins.find((s) => s.id === "bloub-reference")
+      : undefined) ??
+    entry.skins[0]!;
 
   const payload: SharePayloadV1 = { v: 1, s: base.id };
+  if (config.skin.id && config.skin.id !== base.id) {
+    payload.sid = config.skin.id;
+  }
   if (config.skin.name && config.skin.name !== base.name) {
     payload.n = config.skin.name;
   }
@@ -61,6 +77,17 @@ export function encodeSharePet(config: PetConfig): string {
     if (v !== base.variants?.[k]) variants[k] = v;
   }
   if (Object.keys(variants).length) payload.var = variants;
+
+  const baseDesign = base.design as { motion?: string; shapeSpec?: unknown } | undefined;
+  if (skinDesign?.shapeSpec && JSON.stringify(skinDesign.shapeSpec) !== JSON.stringify(baseDesign?.shapeSpec)) {
+    payload.d = {
+      ...(skinDesign.motion ? { m: skinDesign.motion } : {}),
+      s: skinDesign.shapeSpec,
+    };
+  }
+  if (config.skin.markings?.length) {
+    payload.mk = config.skin.markings.map((m) => ({ ...m }));
+  }
 
   const rc: Record<string, number> = {};
   for (const [k, rule] of Object.entries(entry.rig.parameters)) {
@@ -118,11 +145,28 @@ export function decodeSharePet(token: string): PetConfig {
     version: 1,
     skin: {
       ...structuredClone(base),
+      ...(typeof raw.sid === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/i.test(raw.sid)
+        ? { id: raw.sid }
+        : {}),
       ...(typeof raw.n === "string" && raw.n.trim() ? { name: raw.n.trim().slice(0, 80) } : {}),
       colors: { ...base.colors, ...(raw.c ?? {}) },
       ...(Object.keys(mergedVariants).length ? { variants: mergedVariants } : {}),
+      ...(raw.d?.s
+        ? {
+            design: {
+              version: 1,
+              motion: raw.d.m ?? "mellow",
+              shapeSpec: raw.d.s,
+            },
+          }
+        : {}),
+      ...(Array.isArray(raw.mk) && raw.mk.length ? { markings: raw.mk } : {}),
     },
-    rigConfig: { ...(base.rigConfig ?? {}), ...(raw.rc ?? {}) },
+    rigConfig: {
+      ...(base.rigConfig ?? {}),
+      ...(raw.d?.s ? { shape: -1 } : {}),
+      ...(raw.rc ?? {}),
+    },
     pose: {
       ...(entry.rig.poseParameters?.state ? { state: 0 } : {}),
       ...(raw.p ?? {}),

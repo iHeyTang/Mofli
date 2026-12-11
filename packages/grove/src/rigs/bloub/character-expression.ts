@@ -23,7 +23,7 @@ export function characterExpression(base: BotExpression, style: string, mood: Ch
  if(style==='steady' && mood==='irritated') for(const eye of pair)eye.pupilAlpha=0;
  if(mood==='love') for(const eye of pair){if(style==='steady')eye.heart=1;else {eye.eyeHeart=1;eye.w=.32;eye.h=.34;}} 
  for(const eye of pair)eye.lid=resolveEyeComponent(eye,style==='steady');
- const roll=style==='spry'?{rest:12,curious:-16,happy:8,startled:-5,irritated:12,love:-7}[mood]:0;
+ const roll=style==='spry'?{rest:0,curious:-16,happy:8,startled:-5,irritated:12,love:-7}[mood]:0;
  return {...base,eyes:pair,character:style,gaze:mood==='rest'?base.gaze:{yaw:mood==='curious'?style==='steady'?8:15:mood==='irritated'?-12:0,pitch:mood==='startled'?-5:mood==='happy'?7:0,roll}};
 }
 

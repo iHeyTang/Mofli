@@ -1,7 +1,30 @@
 import { companionActions } from "../companion-actions.js";
 import { headHitArea } from '../head-interaction.js';
 import {headMountCapabilities} from '@mofli/core';
-import {validateBloubDesign,type BloubDesign} from "./design.js";
+import {
+  BLOUB_CONTOUR_BASES,
+  compileBloubContour,
+  validateBloubDesign,
+  validateBloubContourSpec,
+  type BloubContourBase,
+  type BloubContourFeature,
+  type BloubContourHarmonic,
+  type BloubContourLobes,
+  type BloubContourSpec,
+  type BloubDesign,
+} from "./design.js";
+export {
+  BLOUB_CONTOUR_BASES,
+  compileBloubContour,
+  validateBloubDesign,
+  validateBloubContourSpec,
+  type BloubContourBase,
+  type BloubContourFeature,
+  type BloubContourHarmonic,
+  type BloubContourLobes,
+  type BloubContourSpec,
+  type BloubDesign,
+};
 import {resolveEyeComponent} from "./eye-component.js";
 import {renderEyeComponent} from "./eye-component.js";
 import {pupilPath,expressiveEye} from "./eye-geometry.js";
@@ -34,6 +57,7 @@ import type {
   Frame,
   Shape,
   RigBinding as Skin,
+  SurfaceMark,
   SvgResource,
   Affine2D,
 } from "@mofli/core";
@@ -68,6 +92,86 @@ const circle = (
   kind: "ellipse",
   attrs: { cx: x, cy: y, rx: r, ry: r, fill, opacity },
 });
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Project Skin.markings onto Bloub's live 3D spherical face basis and clip via face-mask. */
+function renderSkinMarkings(
+  markings: readonly SurfaceMark[] | undefined,
+  mounts: BotFrame["mounts"],
+  bodyAlpha: number,
+): Shape[] {
+  if (!markings?.length || bodyAlpha <= 0.04) return [];
+  const vol = mounts?.["body.pattern"]?.volume;
+  const vis = (mounts?.["body.pattern"]?.visibility ?? 1) * bodyAlpha;
+  if (!vol || vis <= 0.04) return [];
+  const out: Shape[] = [];
+  for (const mark of markings) {
+    if (mark.points.length < 2) continue;
+    const pts = mark.points.map((p) => {
+      const r2xy = p.x * p.x + p.y * p.y;
+      // body.pattern.volume.origin already sits at the sphere's front pole (+1 along forward),
+      // so surface points curve gently back along -forward just like AttachmentContext.surface().
+      const z = Math.sqrt(Math.max(0, 1 - Math.min(0.98, r2xy))) - 1;
+      return {
+        x: r2(vol.origin.x + vol.scale * (p.x * vol.right[0]! + p.y * vol.down[0]! + z * vol.forward[0]!)),
+        y: r2(vol.origin.y + vol.scale * (p.x * vol.right[1]! + p.y * vol.down[1]! + z * vol.forward[1]!)),
+      };
+    });
+    const isStroke = mark.mode === "stroke" || (mark.mode !== "fill" && pts.length === 2);
+    let d: string;
+    if (isStroke) {
+      const cmds = [`M ${pts[0]!.x} ${pts[0]!.y}`];
+      if (pts.length === 2) {
+        cmds.push(`L ${pts[1]!.x} ${pts[1]!.y}`);
+      } else {
+        for (let i = 1; i < pts.length - 1; i++) {
+          const midX = r2((pts[i]!.x + pts[i + 1]!.x) * 0.5);
+          const midY = r2((pts[i]!.y + pts[i + 1]!.y) * 0.5);
+          cmds.push(`Q ${pts[i]!.x} ${pts[i]!.y} ${midX} ${midY}`);
+        }
+        const last = pts[pts.length - 1]!;
+        cmds.push(`L ${last.x} ${last.y}`);
+      }
+      d = cmds.join(" ");
+    } else {
+      const firstMidX = r2((pts[pts.length - 1]!.x + pts[0]!.x) * 0.5);
+      const firstMidY = r2((pts[pts.length - 1]!.y + pts[0]!.y) * 0.5);
+      const cmds = [`M ${firstMidX} ${firstMidY}`];
+      for (let i = 0; i < pts.length; i++) {
+        const cur = pts[i]!;
+        const next = pts[(i + 1) % pts.length]!;
+        const mx = r2((cur.x + next.x) * 0.5);
+        const my = r2((cur.y + next.y) * 0.5);
+        cmds.push(`Q ${cur.x} ${cur.y} ${mx} ${my}`);
+      }
+      cmds.push("Z");
+      d = cmds.join(" ");
+    }
+    const opacity = r2(mark.opacity * vis);
+    out.push({
+      id: `skin-marking-${mark.id}`,
+      kind: "path",
+      mask: "face-mask",
+      attrs: isStroke
+        ? {
+            d,
+            fill: "none",
+            stroke: mark.color,
+            "stroke-width": r2((mark.width ?? 0.08) * vol.scale),
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            opacity,
+          }
+        : {
+            d,
+            fill: mark.color,
+            opacity,
+          },
+    });
+  }
+  return out;
+}
+
 /** Translate upstream geometric output, not DOM or serialized SVG, into Mofli primitives. */
 export function bloubFrame(
   frame: BotFrame,
@@ -78,6 +182,7 @@ export function bloubFrame(
   fx?: ActionFxLayer,
   material: BodyMaterial = "matte",
   limbs?: PawsLayerOutput,
+  markings?: readonly SurfaceMark[],
 ): Frame {
   const mounts=frame.mounts;
   if (eyes === "socket" || frame.eyes.some(eye=>eye.geometry))
@@ -226,11 +331,16 @@ export function bloubFrame(
       transform: [c, s, -s, c, dot.x, dot.y],
     };
   });
-  const preSurfaceShapes: Shape[] = [
+  const markingShapes = renderSkinMarkings(markings, mounts, frame.bodyAlpha);
+  const behindShapes: Shape[] = [
     ...arcs("back"),
     ...(fx?.behind ?? []),
     ...(frame.dotsBehind ? dots : []),
     ...(limbs?.behind ?? []),
+  ];
+  const deskSlot = behindShapes.length;
+  const preSurfaceShapes: Shape[] = [
+    ...behindShapes,
     {
       id: "paper-body",
       kind: "path",
@@ -249,20 +359,22 @@ export function bloubFrame(
       },
       mask: "face-mask",
     },
+    ...markingShapes,
   ];
   const surfaceSlot = preSurfaceShapes.length;
-  const underHandsPrefix: Shape[] = [
+  const bodyFrontPrefix: Shape[] = [
     ...preSurfaceShapes,
     ...(bodySurface?.eyeOverlays ?? []),
     ...pupils,
   ];
-  const underHandsSlot = underHandsPrefix.length;
+  const headOverlaySlot = bodyFrontPrefix.length;
+  const underHandsSlot = bodyFrontPrefix.length;
   const baseShapes: Shape[] = [
-    ...underHandsPrefix,
+    ...bodyFrontPrefix,
     ...(limbs?.front ?? []),
     ...(!frame.dotsBehind ? dots : []),
   ];
-  const overlaySlot = baseShapes.length;
+  const overHandsSlot = baseShapes.length;
   const foregroundShapes: Shape[] = [
     ...(frame.notif
       ? [
@@ -297,10 +409,11 @@ export function bloubFrame(
     mounts: resolvedMounts,
     slots: {
       "head.behind": 0,
+      "stage.desk": deskSlot,
       "body.surface": surfaceSlot,
+      "head.overlay": headOverlaySlot,
       "stage.under-hands": underHandsSlot,
-      "head.overlay": overlaySlot,
-      "stage.over-hands": overlaySlot,
+      "stage.over-hands": overHandsSlot,
     },
     slotMasks: { "body.surface": "face-mask" },
     hitArea: headHitArea,
@@ -377,17 +490,21 @@ function profile(skin: Skin) {
   const shape = skin.parameters.shape!;
   const bw = skin.parameters.bodyWidth ?? 1;
   const bh = skin.parameters.bodyHeight ?? 1;
-  if (shape < 0 && bw === 1 && bh === 1) return null;
   const design = skin.design as BloubDesign | undefined;
+  const designContour =
+    design?.contour ??
+    (design?.shapeSpec ? compileBloubContour(design.shapeSpec) : undefined);
+  if (shape < 0 && bw === 1 && bh === 1 && !designContour) return null;
   const useDesignContour =
-    design !== undefined && shape === skin.rigConfig?.shape;
+    designContour !== undefined &&
+    (shape === (skin.rigConfig?.shape ?? -1) || shape < 0);
   const base =
-    shape < 0
-      ? SHAPES[0]!.radii
-      : shape < 8
-        ? SHAPES[shape]!.radii
-        : useDesignContour
-          ? design.contour
+    useDesignContour
+      ? designContour
+      : shape < 0
+        ? SHAPES[0]!.radii
+        : shape < 8
+          ? SHAPES[shape]!.radii
           : characterProfiles[shape - 8]!;
   return scaleRadii(base, bw, bh);
 }
@@ -432,11 +549,12 @@ function expression(skin: Skin) {
     Math.abs(skin.parameters.faceYaw ?? 0) > 1e-6 ||
     Math.abs(skin.parameters.facePitch ?? 0) > 1e-6 ||
     Math.abs(skin.parameters.faceRoll ?? 0) > 1e-6;
-  if (!poseCustomized && !eyesCustomized && !effectiveTemperament && !socket)
+  if (!poseCustomized && !eyesCustomized && !effectiveTemperament && !socket && !design?.shapeSpec)
     return index < 0 ? null : EXPRESSIONS[index === 17 ? 4 : index === 16 ? 14 : index]!;
   const base = EXPRESSIONS[index === 17 ? 4 : index === 16 ? 14 : Math.max(0, index)]!;
   const configured = {
     ...base,
+    ...(socket ? { socket: true } : {}),
     gaze:
       index < 0
         ? poseCustomized
@@ -445,7 +563,9 @@ function expression(skin: Skin) {
               pitch: skin.parameters.facePitch!,
               roll: skin.parameters.faceRoll!,
             }
-          : REST_GAZE
+          : design?.shapeSpec || effectiveTemperament || socket
+            ? { yaw: 0, pitch: -2, roll: 0 }
+            : REST_GAZE
         : base.gaze,
     split: skin.parameters.eyeSpacing!,
     eyes: base.eyes.map((e) => ({
@@ -460,7 +580,7 @@ function expression(skin: Skin) {
     pitch: limit(configured.gaze.pitch, socket ? 18 : 26),
     roll: limit(configured.gaze.roll, socket ? 18 : 22),
   };
-  if (design && effectiveTemperament === design.motion) {
+  if (design?.expressions && effectiveTemperament === design.motion) {
     // Authored artwork is the neutral design; rig controls scale that artwork.
     const widthScale = skin.parameters.eyeWidth! / (skin.rigConfig?.eyeWidth ?? 0.186);
     const heightScale = skin.parameters.eyeHeight! / (skin.rigConfig?.eyeHeight ?? 0.412);
@@ -562,6 +682,11 @@ export const bloubRig: Rig = {
     ...headMountCapabilities,
     "hand.left": { kind: "frame", version: 1 },
     "hand.right": { kind: "frame", version: 1 },
+  },
+  surfaces: {
+    "body.surface": {
+      description: "3D head and body coat surface clipped by silhouette and eyes",
+    },
   },
   id: "bloub-reference",
   version: 1,
@@ -690,6 +815,7 @@ export const bloubRig: Rig = {
         reducedMotion: true,
         input: state.input,
         handGuide: state.handGuide,
+        propReaction: state.propReaction,
       });
       return bloubFrame(
         sampled,
@@ -700,6 +826,7 @@ export const bloubRig: Rig = {
         fx,
         (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
         limbShapes,
+        skin.markings,
       );
     }
     const intentStateId =
@@ -738,6 +865,8 @@ export const bloubRig: Rig = {
       sleepiness: state.sleepiness,
       audioLevel: effAudioLevel,
       audioPulse: state.audio.pulse,
+      propReaction: state.propReaction,
+      bodyPhysics: state.bodyPhysics,
     });
     const cueShapes = [
       ...(chosen
@@ -750,6 +879,7 @@ export const bloubRig: Rig = {
             skin.parameters.bodyWidth ?? 1,
             skin.parameters.bodyHeight ?? 1,
             sampled.mounts,
+            state.look.x * state.attention,
           )
         : []),
       ...renderCompanionLifeCues({
@@ -764,6 +894,7 @@ export const bloubRig: Rig = {
         bodyWidth: skin.parameters.bodyWidth ?? 1,
         bodyHeight: skin.parameters.bodyHeight ?? 1,
         suppressDozeZ: chosen?.id === "doze-nod",
+        propReaction: state.propReaction,
       }),
     ];
     const fx = chosen
@@ -800,6 +931,7 @@ export const bloubRig: Rig = {
       reducedMotion: false,
       input: state.input,
       handGuide: state.handGuide,
+      propReaction: state.propReaction,
     });
     return bloubFrame(
       sampled,
@@ -810,6 +942,7 @@ export const bloubRig: Rig = {
       fx,
       (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
       limbShapes,
+      skin.markings,
     );
   },
 };

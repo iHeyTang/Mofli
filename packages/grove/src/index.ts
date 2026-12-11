@@ -6,6 +6,16 @@ import {beanSkin} from './skins/mofli-bean/index.js';
 import {stoneSkin} from './skins/mofli-stone/index.js';
 import {parts} from './accessories/index.js';
 import {
+  declarativeAttachments,
+  declarativeAttachmentData,
+  starHalo,
+  propBoba,
+  propMagicWand,
+  starHaloData,
+  propBobaData,
+  propMagicWandData,
+} from './declarative-pack.js';
+import {
   deskProps,
   deskPack,
   DESK_PROP_THEMES,
@@ -43,8 +53,33 @@ import {
   type DefineStagePropOptions,
   type DefineExtraPropOptions,
 } from './desk/index.js';
-export {bloubRig,defineBloubSkin,HAND_VARIANTS,type HandVariant} from './rigs/bloub/index.js';
+export {
+  bloubRig,
+  defineBloubSkin,
+  HAND_VARIANTS,
+  BLOUB_CONTOUR_BASES,
+  compileBloubContour,
+  validateBloubDesign,
+  validateBloubContourSpec,
+  type HandVariant,
+  type BloubContourBase,
+  type BloubContourFeature,
+  type BloubContourHarmonic,
+  type BloubContourLobes,
+  type BloubContourSpec,
+  type BloubDesign,
+} from './rigs/bloub/index.js';
 export {bloubSkin,doughSkin,beanSkin,stoneSkin,parts};
+export {
+  declarativeAttachments,
+  declarativeAttachmentData,
+  starHalo,
+  propBoba,
+  propMagicWand,
+  starHaloData,
+  propBobaData,
+  propMagicWandData,
+};
 export {
   deskProps,
   deskPack,
@@ -83,7 +118,7 @@ export {
   type DefineStagePropOptions,
   type DefineExtraPropOptions,
 };
-export const grovePack=defineResourcePack({id:'mofli.grove',version:1,rigs:[bloubRig],skins:[doughSkin,beanSkin,stoneSkin,bloubSkin],attachments:[...parts,...deskProps]});
+export const grovePack=defineResourcePack({id:'mofli.grove',version:1,rigs:[bloubRig],skins:[doughSkin,beanSkin,stoneSkin,bloubSkin],attachments:[...parts,...deskProps,...declarativeAttachments]});
 export default grovePack;
 
 export { companionActions, companionMotion, type CompanionActionId } from "./rigs/companion-actions.js";

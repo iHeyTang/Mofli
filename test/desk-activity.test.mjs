@@ -135,12 +135,28 @@ test("single character.prop mount stays level under head turns and sandwiches cl
     const rightPawIdx = composed.shapes.findIndex((s) => s.id === "limb-right-paw");
 
     assert.ok(propIndices.length >= 4, `${prop.id} renders clean minimalist shapes`);
-    assert.ok(Math.min(...propIndices) > bodyIdx, `${prop.id} renders in front of body`);
-    // Check base shapes on prop.slot respect sandwich Z-order (ignoring stage.over-hands steam/effects)
+    // Check base shapes on prop.slot respect 3D depth Z-order (stage.desk < body < stage.under-hands < paws < stage.over-hands)
     const propShapesOnBaseSlot = composed.shapes
       .map((s, i) => ({ s, i }))
       .filter(({ s }) => s.id.startsWith("attachment-prop-") && (s.slot ?? prop.slot) === prop.slot);
-    if (prop.slot === "stage.over-hands") {
+    if (prop.slot === "stage.desk") {
+      assert.ok(
+        Math.max(...propShapesOnBaseSlot.map((x) => x.i)) < bodyIdx,
+        `${prop.id} desk surface renders behind body`,
+      );
+      assert.ok(
+        Math.max(...propShapesOnBaseSlot.map((x) => x.i)) < leftPawIdx,
+        `${prop.id} desk surface renders behind left paw`,
+      );
+      assert.ok(
+        Math.max(...propShapesOnBaseSlot.map((x) => x.i)) < rightPawIdx,
+        `${prop.id} desk surface renders behind right paw`,
+      );
+    } else if (prop.slot === "stage.over-hands") {
+      assert.ok(
+        Math.min(...propShapesOnBaseSlot.map((x) => x.i)) > bodyIdx,
+        `${prop.id} renders in front of body`,
+      );
       assert.ok(
         Math.min(...propShapesOnBaseSlot.map((x) => x.i)) > leftPawIdx,
         `${prop.id} renders in front of left paw`,
@@ -150,6 +166,10 @@ test("single character.prop mount stays level under head turns and sandwiches cl
         `${prop.id} renders in front of right paw`,
       );
     } else {
+      assert.ok(
+        Math.min(...propShapesOnBaseSlot.map((x) => x.i)) > bodyIdx,
+        `${prop.id} held/foreground prop renders in front of body`,
+      );
       assert.ok(
         Math.max(...propShapesOnBaseSlot.map((x) => x.i)) < leftPawIdx,
         `${prop.id} renders behind left paw`,

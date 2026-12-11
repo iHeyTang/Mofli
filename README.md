@@ -15,7 +15,7 @@ Requires Node.js 22.12 or later.
 npx @mofli/studio
 ```
 
-Open the address shown in your terminal, choose from Grove's built-in resources, adjust parameters, and save your pet as JSON. To develop your own resources and export a runtime bundle, create a project as described below.
+Open the address shown in your terminal, choose from Grove's built-in resources, adjust parameters, paste/export a pure-JSON `CreatureBundle`, or save your pet as JSON. To develop your own resources and export a runtime bundle, create a project as described below.
 
 ## Develop your resources in Studio
 
@@ -96,7 +96,7 @@ To modify Core, Grove, or Studio, read the [source development guide](CONTRIBUTI
 
 ## Runtime boundaries
 
-Mofli is a constrained SVG / 2.5D engine. It does not solve arbitrary 3D intersections or collisions. Resource packs run as trusted code, without a sandbox for untrusted plugins. Core's default entry point is DOM-independent; browser integration is available through `@mofli/core/browser`.
+Mofli is a constrained SVG / 2.5D engine. It does not solve arbitrary 3D intersections or collisions. Rigs and npm resource packs run as trusted code, without a sandbox for untrusted plugins; skins, declarative attachments, and `CreatureBundle` documents are validated pure JSON data (no `eval` or arbitrary script execution). Core's default entry point is DOM-independent; browser integration is available through `@mofli/core/browser`.
 
 ## Website & superun
 

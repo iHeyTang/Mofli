@@ -1,7 +1,7 @@
 import { resourcesFor } from "../resources.js";
 import projectDefinition, { projectMode, projectKey } from "../project.js";
 import type { StudioProject } from "../project-types.js";
-import { PetRegistry, type Rig } from "@mofli/core";
+import { PetRegistry, type Attachment, type Rig } from "@mofli/core";
 import {
   bloubRig,
   bloubStates,
@@ -9,6 +9,8 @@ import {
   shapeOptions as sourceShapes,
   bloubDuration,
   bloubPosition,
+  validateBloubDesign,
+  type BloubContourSpec,
 } from "@mofli/grove/rigs/bloub";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import {
@@ -98,8 +100,17 @@ export const accessoryNames: Record<string, string> = {
   "prop-mic": "桌面电容麦",
   "prop-muyu": "电子木鱼",
   "prop-camera": "复古小相机",
+  "star-halo": "星芒光环",
+  "prop-boba": "珍珠奶茶",
+  "prop-magic-wand": "星光魔法棒",
 };
 export const presetNames: Record<string, string> = {
+  "cloud-boba": "云朵奶茶",
+  onigiri: "海苔饭团",
+  "cozy-toast": "奶油吐司",
+  "little-ghost": "波浪小幽灵",
+  "cat-mochi": "猫耳麻薯",
+  "plush-star": "毛绒星星",
   gentleman: "绅士",
   scholar: "学者",
   artist: "画家",
@@ -121,6 +132,34 @@ export const presetNames: Record<string, string> = {
 };
 export const accessoryLabel = (id: string, fallback: string) =>
   accessoryNames[id] ?? fallback;
+export const propStateNames: Record<string, string> = {
+  slow: "低速敲击",
+  rapid: "高速连打",
+  browse: "滑鼠浏览",
+  sketch: "自由速写",
+  detail: "精细勾线",
+  gentle: "轻柔拨弦",
+  solo: "热情独奏",
+  casual: "休闲游玩",
+  combo: "高速连招",
+  melody: "轻柔旋律",
+  arpeggio: "疾走琶音",
+  read: "安静阅读",
+  skim: "疯狂翻书",
+  warm: "暖手静享",
+  sip: "举杯轻啜",
+  standby: "静候收音",
+  talking: "正在播报",
+  calm: "静心轻敲",
+  frenzy: "功德暴击",
+  aim: "举机取景",
+  burst: "高速连拍",
+  shake: "摇匀珍珠",
+  swish: "轻挥魔杖",
+  cast: "释放星光",
+};
+export const propStateLabel = (id: string, fallback: string) =>
+  propStateNames[id] ?? fallback;
 const expressionNames = [
   "平静",
   "专注",
@@ -148,7 +187,7 @@ const shapeNames = [
   "胶囊形",
   "三角形",
   "六边形",
-  "云朵",
+  "经典云朵",
   "水滴",
   "棉团原形",
   "豆豆原形",
@@ -167,6 +206,28 @@ const shapeOptions = sourceShapes.map((s) => ({
   name: shapeNames[s.index] ?? s.name,
 }));
 export const expressionsFor = (_rig: Rig) => expressionOptions;
+export interface DeclarativeShapeOption {
+  id: string;
+  name: string;
+  shapeSpec: BloubContourSpec;
+}
+export const declarativeShapeOptions: readonly DeclarativeShapeOption[] = [
+  { id: "spec:cloud", name: "蓬松云朵", shapeSpec: { base: "cloud" } },
+  { id: "spec:onigiri", name: "饭团", shapeSpec: { base: "onigiri" } },
+  { id: "spec:toast", name: "吐司", shapeSpec: { base: "toast" } },
+  { id: "spec:ghost", name: "波浪幽灵", shapeSpec: { base: "ghost" } },
+  {
+    id: "spec:cat-mochi",
+    name: "猫耳麻薯",
+    shapeSpec: {
+      base: "oval",
+      flatBottom: 0.14,
+      smooth: 0,
+      features: [{ angle: -54, height: 0.44, width: 10, mirror: true }],
+    },
+  },
+  { id: "spec:star", name: "毛绒星星", shapeSpec: { base: "star" } },
+];
 export {
   projectMode,
   projectKey,
@@ -174,18 +235,26 @@ export {
   expressionOptions,
   bloubDuration,
   bloubPosition,
+  validateBloubDesign,
+  type BloubContourSpec,
 };
 export const project = projectDefinition as StudioProject;
 const resources = resourcesFor(project);
 export const catalog = resources.rigs
   .map((rig) => ({
     rig,
-    name: rig.id === bloubRig.id ? "Bloub" : rig.name,
+    name: rig.id === bloubRig.id ? "Mofli 2D" : rig.name,
     skins: resources.skins.filter((s) => s.rig === rig.id),
   }))
   .filter((e) => e.skins.length);
 export const sourceSkinIds = new Set(resources.skins.map((s) => s.id));
-export const parts = resources.attachments;
+export const parts = [...resources.attachments];
+export function upsertDynamicPart(name: string, attachment: Attachment) {
+  const idx = parts.findIndex((p) => p.attachment.id === attachment.id);
+  const entry = { name, attachment };
+  if (idx >= 0) parts[idx] = entry;
+  else parts.push(entry);
+}
 export const registry = new PetRegistry().registerPacks({
   id: "studio",
   version: 1,

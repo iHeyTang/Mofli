@@ -3,7 +3,10 @@ import {
   defineResourcePack,
   type Attachment,
   type AttachmentContext,
+  type FloatingKeyState,
   type HandPoseGuide,
+  type PropStateSnapshot,
+  type PropStateSpec,
   type Shape,
 } from "@mofli/core";
 import { buildKeycapGlyphPath } from "./keycap-glyphs.js";
@@ -101,6 +104,81 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return u * u * (3 - 2 * u);
 };
 
+function propStateWeight(
+  ps: PropStateSnapshot | undefined,
+  ...ids: string[]
+): number {
+  if (!ps?.active) return 0;
+  let w = 0;
+  if (ids.includes(ps.state)) w += ps.blend;
+  if (ps.previousState && ids.includes(ps.previousState)) w += 1 - ps.blend;
+  return clamp(w * ps.intensity, 0, 1);
+}
+
+const SYNTH_KEY_LABELS = [
+  "A",
+  "S",
+  "D",
+  "F",
+  "J",
+  "K",
+  "L",
+  "E",
+  "R",
+  "T",
+  "N",
+  "O",
+  "␣",
+  "↵",
+] as const;
+
+/**
+ * Deterministically synthesize floating keycaps from continuous C1 propState.phase
+ * so downstream hosts calling setPropState("slow" | "rapid") see distinct keycap density
+ * with zero backward jumps across tempo transitions.
+ */
+function synthesizeFloatingKeys(
+  ps: PropStateSnapshot | undefined,
+  weight: number,
+  eventsPerCycle: number,
+  lifetimeEvents: number,
+): FloatingKeyState[] {
+  if (!ps?.active || weight <= 0.06 || ps.elapsed <= 0.01) return [];
+  const u = ps.phase * eventsPerCycle;
+  const head = Math.floor(u);
+  const maxSpan = Math.max(1, Math.min(6, Math.ceil(lifetimeEvents) + 1));
+  const start = Math.max(0, head - maxSpan + 1);
+  const out: FloatingKeyState[] = [];
+  for (let idx = start; idx <= head; idx++) {
+    const ageEvents = u - idx;
+    const progress = ageEvents / Math.max(0.25, lifetimeEvents);
+    if (progress < 0 || progress >= 1) continue;
+    const hand: "left" | "right" = idx % 2 === 0 ? "left" : "right";
+    const label = SYNTH_KEY_LABELS[idx % SYNTH_KEY_LABELS.length]!;
+    const accent =
+      label === "␣" ? "space" : label === "↵" ? "confirm" : "normal";
+    const spread = ((idx * 37) % 11) / 10 - 0.5;
+    const x =
+      accent === "space"
+        ? 0
+        : hand === "left"
+          ? -0.45 + spread * 0.65
+          : 0.45 + spread * 0.65;
+    const y = (((idx * 19) % 7) / 6 - 0.5) * 0.9;
+    out.push({
+      id: 10000 + idx,
+      hand,
+      pos: { x: clamp(x, -0.95, 0.95), y: clamp(y, -0.7, 0.7) },
+      accent,
+      label,
+      age: ageEvents * 0.16,
+      duration: lifetimeEvents * 0.16,
+      progress,
+    });
+  }
+  return out;
+}
+
 /** Clean rounded 2.5D trapezoid SVG path. */
 function roundedTrapPath(
   cx: number,
@@ -172,28 +250,50 @@ const MINIMAL_KEY_BLOCKS: MinimalKeyBlock[] = [
   { id: "kb-b9", row: 2, u0: 0.78, u1: 1.0, nx: 0.78, ny: 0.72, role: "key" },
 ];
 
-function blockHit(block: MinimalKeyBlock, context: AttachmentContext): number {
+function blockHit(
+  block: MinimalKeyBlock,
+  context: AttachmentContext,
+  blockIndex: number,
+): number {
   const inp = context.input;
-  if (!inp?.active || inp.privacy > 0.25) return 0;
+  if (inp && inp.privacy > 0.25) return 0;
   let v = 0;
-  if (inp.keyHighlight > 0.05 && inp.lastKeyPos) {
-    if (inp.lastKeyAccent === "space" && block.role === "space") {
-      v = Math.max(v, inp.keyHighlight);
-    } else if (inp.lastKeyAccent === "confirm" && block.id === "kb-b7") {
-      v = Math.max(v, inp.keyHighlight);
-    } else {
-      const dx = Math.abs(inp.lastKeyPos.x - block.nx) / 0.42;
-      const dy = Math.abs(inp.lastKeyPos.y - block.ny) / 0.55;
+  if (inp?.active) {
+    if (inp.keyHighlight > 0.05 && inp.lastKeyPos) {
+      if (inp.lastKeyAccent === "space" && block.role === "space") {
+        v = Math.max(v, inp.keyHighlight);
+      } else if (inp.lastKeyAccent === "confirm" && block.id === "kb-b7") {
+        v = Math.max(v, inp.keyHighlight);
+      } else {
+        const dx = Math.abs(inp.lastKeyPos.x - block.nx) / 0.42;
+        const dy = Math.abs(inp.lastKeyPos.y - block.ny) / 0.55;
+        const d = Math.hypot(dx, dy);
+        if (d < 1) v = Math.max(v, inp.keyHighlight * (1 - d));
+      }
+    }
+    for (const h of [inp.leftHand, inp.rightHand]) {
+      if (h.mode !== "key" || h.press < 0.08) continue;
+      const dx = Math.abs(h.x - block.nx) / 0.42;
+      const dy = Math.abs(h.y - block.ny) / 0.55;
       const d = Math.hypot(dx, dy);
-      if (d < 1) v = Math.max(v, inp.keyHighlight * (1 - d));
+      if (d < 1) v = Math.max(v, h.press * (1 - d));
     }
   }
-  for (const h of [inp.leftHand, inp.rightHand]) {
-    if (h.mode !== "key" || h.press < 0.08) continue;
-    const dx = Math.abs(h.x - block.nx) / 0.42;
-    const dy = Math.abs(h.y - block.ny) / 0.55;
-    const d = Math.hypot(dx, dy);
-    if (d < 1) v = Math.max(v, h.press * (1 - d));
+  const ps = context.propState;
+  const typeW = propStateWeight(ps, "slow", "rapid");
+  if (ps?.active && typeW > 0.05) {
+    const rapidW = propStateWeight(ps, "rapid");
+    const step = ps.phase * 2;
+    const idx = Math.floor(step);
+    const frac = step - idx;
+    const hitA = (idx * 5 + 1) % MINIMAL_KEY_BLOCKS.length;
+    const hitB = ((idx - 1) * 5 + 3) % MINIMAL_KEY_BLOCKS.length;
+    const pulse = Math.sin(clamp(frac / 0.72, 0, 1) * Math.PI);
+    if (blockIndex === hitA) {
+      v = Math.max(v, pulse * lerp(0.72, 1.0, rapidW) * typeW);
+    } else if (rapidW > 0.2 && blockIndex === hitB && frac < 0.45) {
+      v = Math.max(v, (1 - frac / 0.45) * 0.75 * rapidW * typeW);
+    }
   }
   return clamp(v, 0, 1);
 }
@@ -205,7 +305,17 @@ function buildMinimalKeyboard(
   offsetX: number,
 ): Shape[] {
   const { isMono, stroke, fill, active } = resolveThemeColors(theme, context);
-  const recoil = (context.input?.deskRecoil ?? 0) * 0.025 * s;
+  const ps = context.propState;
+  const privacy = context.input?.privacy ?? 0;
+  const typeW = privacy <= 0.3 ? propStateWeight(ps, "slow", "rapid") : 0;
+  const rapidW = privacy <= 0.3 ? propStateWeight(ps, "rapid") : 0;
+  const stateRecoil =
+    ps?.active && typeW > 0.05
+      ? Math.abs(Math.sin(ps.phase * Math.PI * 2)) *
+        lerp(0.28, 0.95, rapidW) *
+        typeW
+      : 0;
+  const recoil = Math.max(context.input?.deskRecoil ?? 0, stateRecoil) * 0.025 * s;
   const cx0 = offsetX * s;
   const topY = -0.2 * s + recoil;
   const botY = 0.21 * s + recoil;
@@ -235,8 +345,9 @@ function buildMinimalKeyboard(
   const gapY = 0.028 * s;
   const rowH = (wellBot - wellTop - gapY * 2) / 3;
 
-  for (const b of MINIMAL_KEY_BLOCKS) {
-    const hit = blockHit(b, context);
+  for (let bIdx = 0; bIdx < MINIMAL_KEY_BLOCKS.length; bIdx++) {
+    const b = MINIMAL_KEY_BLOCKS[bIdx]!;
+    const hit = blockHit(b, context, bIdx);
     const rTop = wellTop + b.row * (rowH + gapY) + hit * 0.012 * s;
     const rBot = rTop + rowH;
     const fTop = (rTop - topY) / Math.max(1e-4, botY - topY);
@@ -297,11 +408,36 @@ function buildMinimalMouse(
 ): Shape[] {
   const { stroke, active, mouseFill } = resolveThemeColors(theme, context);
   const inp = context.input;
-  const ptrX = inp?.active ? clamp(inp.pointer.x, -1, 1) : 0;
-  const ptrY = inp?.active ? clamp(inp.pointer.y, -1, 1) : 0;
-  const leftPress = inp?.active ? clamp(inp.pointerLeft, 0, 1) : 0;
+  const ps = context.propState;
+  const privacy = inp?.privacy ?? 0;
+  const browseW = privacy <= 0.3 ? propStateWeight(ps, "browse") : 0;
+  const livePtr = Boolean(inp?.active && inp.pointerWeight > 0.05);
+  const theta = ps?.active ? ps.phase * Math.PI * 2 : 0;
+  const ptrX = livePtr
+    ? clamp(inp!.pointer.x, -1, 1)
+    : browseW > 0.02
+      ? Math.sin(theta * 0.5) * 0.78 * browseW
+      : 0;
+  const ptrY = livePtr
+    ? clamp(inp!.pointer.y, -1, 1)
+    : browseW > 0.02
+      ? Math.sin(theta) * 0.55 * browseW
+      : 0;
+  const stateClick =
+    !livePtr && browseW > 0.05
+      ? Math.pow(Math.max(0, Math.sin(theta * 1.5)), 6) * 0.85 * browseW
+      : 0;
+  const leftPress = Math.max(
+    inp?.active ? clamp(inp.pointerLeft, 0, 1) : 0,
+    stateClick,
+  );
   const rightPress = inp?.active ? clamp(inp.pointerRight, 0, 1) : 0;
-  const scroll = inp?.active ? clamp(inp.scrollPulse, -1, 1) : 0;
+  const stateScroll =
+    !livePtr && browseW > 0.05 ? Math.sin(theta * 2) * 0.85 * browseW : 0;
+  const scroll =
+    inp?.active && Math.abs(inp.scrollPulse) > 0.05
+      ? clamp(inp.scrollPulse, -1, 1)
+      : stateScroll;
 
   const mx = (offsetX + ptrX * 0.055) * s;
   const my = (offsetY + ptrY * 0.05 + Math.max(leftPress, rightPress) * 0.012) * s;
@@ -420,16 +556,20 @@ function buildFloatingKeycaps(
   context: AttachmentContext,
   s: number,
   anchor: FloatingKeycapAnchor,
+  syntheticKeys: readonly FloatingKeyState[] = [],
 ): (Shape & { slot?: string })[] {
   const inp = context.input;
-  if (!inp?.active || inp.privacy > 0.3 || !inp.floatingKeys.length) {
+  if (inp && inp.privacy > 0.3) return [];
+  const liveKeys = inp?.active ? inp.floatingKeys : [];
+  const keys = liveKeys.length > 0 ? liveKeys : syntheticKeys;
+  if (!keys.length) {
     return [];
   }
   const stroke = anchor.stroke;
   const fill = anchor.fill ?? "paper";
   const shapes: (Shape & { slot?: string })[] = [];
 
-  for (const fk of inp.floatingKeys) {
+  for (const fk of keys) {
     const u = clamp(fk.progress, 0, 1);
     const alpha =
       u < 0.08
@@ -624,11 +764,70 @@ export function defineDeskSetup(options: DefineDeskSetupOptions): Attachment {
         },
   };
 
+  const states: PropStateSpec[] = [
+    ...(showKeyboard
+      ? [
+          {
+            id: "slow",
+            label: "Steady Typing",
+            description: "Relaxed, unhurried typing cadence",
+            petReaction: {
+              headPitch: 0.28,
+              headSway: 0.12,
+              bodyBounce: 0.12,
+              rhythmHz: 1.2,
+              faceCue: "focused" as const,
+              handDrive: 0.62,
+              handPattern: "alternate" as const,
+            },
+          },
+          {
+            id: "rapid",
+            label: "Rapid Burst",
+            description: "High-speed intense typing burst",
+            petReaction: {
+              headPitch: 0.44,
+              headSway: 0.34,
+              bodyBounce: 0.54,
+              rhythmHz: 4.6,
+              faceCue: "strain" as const,
+              handDrive: 1.0,
+              handPattern: "alternate" as const,
+            },
+          },
+        ]
+      : []),
+    ...(showMouse
+      ? [
+          {
+            id: "browse",
+            label: "Mouse Browsing",
+            description: "Casual pointer gliding and scrolling",
+            petReaction: {
+              headPitch: 0.2,
+              headSway: 0.16,
+              bodyBounce: 0.08,
+              rhythmHz: 0.9,
+              faceCue: "neutral" as const,
+              handDrive: 0.78,
+              handPattern: "glide" as const,
+            },
+          },
+        ]
+      : []),
+  ];
+
   return {
     id,
     mount,
-    slot: options.slot ?? "stage.under-hands",
+    slot: options.slot ?? "stage.desk",
     handGuide,
+    states,
+    hitArea: both
+      ? { x: 0.04, y: 0.01, width: 1.92, height: 0.56 }
+      : showKeyboard
+        ? { x: 0, y: 0.01, width: 1.54, height: 0.52 }
+        : { x: 0, y: 0, width: 0.44, height: 0.48 },
     parameters: {
       size: { min: 0.75, max: 1.25, default: 1 },
     },
@@ -645,16 +844,29 @@ export function defineDeskSetup(options: DefineDeskSetupOptions): Attachment {
       }
       if (showKeyboard && options.floatingKeys !== false) {
         const { stroke, fill } = resolveThemeColors(theme, context);
+        const typeW = propStateWeight(context.propState, "slow", "rapid");
+        const rapidW = propStateWeight(context.propState, "rapid");
+        const syntheticKeys = synthesizeFloatingKeys(
+          context.propState,
+          typeW,
+          2,
+          lerp(1.25, 4.0, rapidW),
+        );
         shapes.push(
-          ...buildFloatingKeycaps(context, size, {
-            originX: kbCenter * size,
-            originY: -0.24 * size,
-            spanX: 0.44,
-            spanY: 0.06,
-            riseTravel: 0.56,
-            stroke,
-            fill,
-          }),
+          ...buildFloatingKeycaps(
+            context,
+            size,
+            {
+              originX: kbCenter * size,
+              originY: -0.24 * size,
+              spanX: 0.44,
+              spanY: 0.06,
+              riseTravel: 0.56,
+              stroke,
+              fill,
+            },
+            syntheticKeys,
+          ),
         );
       }
 
@@ -720,12 +932,45 @@ export function defineDeskLaptop(options: DefineStagePropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "slow",
+      label: "Steady Typing",
+      description: "Calm, focused laptop typing",
+      petReaction: {
+        headPitch: 0.26,
+        headSway: 0.1,
+        bodyBounce: 0.12,
+        rhythmHz: 1.2,
+        faceCue: "focused",
+        handDrive: 0.6,
+        handPattern: "alternate",
+      },
+    },
+    {
+      id: "rapid",
+      label: "Rapid Burst",
+      description: "Fast, intense laptop coding burst",
+      petReaction: {
+        headPitch: 0.42,
+        headSway: 0.32,
+        bodyBounce: 0.52,
+        rhythmHz: 4.5,
+        faceCue: "strain",
+        handDrive: 1.0,
+        handPattern: "alternate",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     // Lid sits in front of the pet's paws (paws reach behind the screen to type on the keyboard!)
     slot: options.slot ?? "stage.over-hands",
     handGuide,
+    states,
+    hitArea: { x: 0, y: -0.06, width: 1.24, height: 0.66 },
     parameters: {
       size: { min: 0.75, max: 1.25, default: 1 },
     },
@@ -733,15 +978,40 @@ export function defineDeskLaptop(options: DefineStagePropOptions): Attachment {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const recoil = (inp?.deskRecoil ?? 0) * 0.018 * s;
+      const ps = context.propState;
       const privacy = inp?.privacy ?? 0;
+      const typeW = privacy <= 0.3 ? propStateWeight(ps, "slow", "rapid") : 0;
+      const rapidW = privacy <= 0.3 ? propStateWeight(ps, "rapid") : 0;
+      const stateRecoil =
+        ps?.active && typeW > 0.05
+          ? Math.abs(Math.sin(ps.phase * Math.PI * 2)) *
+            lerp(0.28, 0.92, rapidW) *
+            typeW
+          : 0;
+      const recoil = Math.max(inp?.deskRecoil ?? 0, stateRecoil) * 0.018 * s;
       const active = Boolean(inp?.active && privacy <= 0.3);
-      const typing = active ? clamp(inp!.typingEnergy, 0, 1) : 0;
-      const glowPulse = active ? Math.max(inp!.keyHighlight, typing * 0.7) : 0;
+      const typing = Math.max(
+        active ? clamp(inp!.typingEnergy, 0, 1) : 0,
+        typeW * lerp(0.32, 0.96, rapidW),
+      );
+      const statePulse =
+        ps?.active && typeW > 0.05
+          ? (0.45 + 0.55 * Math.abs(Math.sin(ps.phase * Math.PI * 2))) *
+            lerp(0.55, 1.0, rapidW) *
+            typeW
+          : 0;
+      const glowPulse = Math.max(
+        active ? Math.max(inp!.keyHighlight, typing * 0.7) : 0,
+        statePulse,
+      );
 
       // Independent concurrent expanding lid pulse rings per recent keystroke (accelerates with cadence, never resets)
       const lpWaveDur = lerp(0.52, 0.34, typing);
       const lpKeyPops = active ? inp!.floatingKeys.slice(-3) : [];
+      const syntheticKeys =
+        privacy <= 0.3
+          ? synthesizeFloatingKeys(ps, typeW, 2, lerp(1.2, 3.9, rapidW))
+          : [];
 
       // True across-the-desk perspective:
       // Open lid tilts ~18 deg toward viewer -> TOP edge is closer & WIDER, bottom hinge is NARROWER.
@@ -863,43 +1133,77 @@ export function defineDeskLaptop(options: DefineStagePropOptions): Attachment {
         },
       ];
 
-      for (const fk of lpKeyPops) {
-        if (fk.age < 0 || fk.age >= lpWaveDur) continue;
-        const p = fk.age / lpWaveDur;
-        const ease = 1 - Math.pow(1 - p, 3);
-        const alpha =
-          Math.sin(clamp(p / 0.14, 0, 1) * Math.PI * 0.5) *
-          Math.pow(1 - p, 1.8) *
-          0.46;
-        if (alpha <= 0.015) continue;
-        shapes.push({
-          id: `lp-key-pulse-${fk.id}`,
-          kind: "ellipse",
-          surface: "none",
-          attrs: {
-            cx: 0,
-            cy: r2(emblemY),
-            rx: r2((0.068 + ease * 0.095) * s),
-            ry: r2((0.062 + ease * 0.086) * s),
-            fill: "none",
-            stroke: inkToken,
-            "stroke-width": r2(0.022 * (1 - p * 0.65) * s),
-            opacity: r2(alpha),
-          },
-        });
+      if (lpKeyPops.length > 0) {
+        for (const fk of lpKeyPops) {
+          if (fk.age < 0 || fk.age >= lpWaveDur) continue;
+          const p = fk.age / lpWaveDur;
+          const ease = 1 - Math.pow(1 - p, 3);
+          const alpha =
+            Math.sin(clamp(p / 0.14, 0, 1) * Math.PI * 0.5) *
+            Math.pow(1 - p, 1.8) *
+            0.46;
+          if (alpha <= 0.015) continue;
+          shapes.push({
+            id: `lp-key-pulse-${fk.id}`,
+            kind: "ellipse",
+            surface: "none",
+            attrs: {
+              cx: 0,
+              cy: r2(emblemY),
+              rx: r2((0.068 + ease * 0.095) * s),
+              ry: r2((0.062 + ease * 0.086) * s),
+              fill: "none",
+              stroke: inkToken,
+              "stroke-width": r2(0.022 * (1 - p * 0.65) * s),
+              opacity: r2(alpha),
+            },
+          });
+        }
+      } else if (ps?.active && typeW > 0.05 && privacy <= 0.3) {
+        const ringCount = rapidW > 0.35 ? 2 : 1;
+        for (let i = 0; i < ringCount; i++) {
+          const p = (((ps.phase + i * 0.5) % 1) + 1) % 1;
+          const ease = 1 - Math.pow(1 - p, 3);
+          const alpha =
+            Math.sin(clamp(p / 0.14, 0, 1) * Math.PI * 0.5) *
+            Math.pow(1 - p, 1.8) *
+            lerp(0.32, 0.52, rapidW) *
+            typeW;
+          if (alpha <= 0.015) continue;
+          shapes.push({
+            id: `lp-key-pulse-s${i}`,
+            kind: "ellipse",
+            surface: "none",
+            attrs: {
+              cx: 0,
+              cy: r2(emblemY),
+              rx: r2((0.068 + ease * 0.095) * s),
+              ry: r2((0.062 + ease * 0.086) * s),
+              fill: "none",
+              stroke: inkToken,
+              "stroke-width": r2(0.022 * (1 - p * 0.65) * s),
+              opacity: r2(alpha),
+            },
+          });
+        }
       }
 
       if (options.floatingKeys !== false) {
         shapes.push(
-          ...buildFloatingKeycaps(context, s, {
-            originX: 0,
-            originY: lidTop - 0.02 * s,
-            spanX: 0.44,
-            spanY: 0.03,
-            riseTravel: 0.46,
-            stroke: inkToken,
-            fill: "paper",
-          }),
+          ...buildFloatingKeycaps(
+            context,
+            s,
+            {
+              originX: 0,
+              originY: lidTop - 0.02 * s,
+              spanX: 0.44,
+              spanY: 0.03,
+              riseTravel: 0.46,
+              stroke: inkToken,
+              fill: "paper",
+            },
+            syntheticKeys,
+          ),
         );
       }
 
@@ -942,11 +1246,44 @@ export function defineDeskTablet(options: DefineStagePropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "sketch",
+      label: "Free Sketch",
+      description: "Relaxed sweeping drawing strokes",
+      petReaction: {
+        headPitch: 0.28,
+        headSway: 0.22,
+        bodyBounce: 0.12,
+        rhythmHz: 0.85,
+        faceCue: "cozy",
+        handDrive: 0.78,
+        handPattern: "glide",
+      },
+    },
+    {
+      id: "detail",
+      label: "Fine Inking",
+      description: "Focused high-precision stylus detailing",
+      petReaction: {
+        headPitch: 0.44,
+        headSway: 0.08,
+        bodyBounce: 0.08,
+        rhythmHz: 1.85,
+        faceCue: "focused",
+        handDrive: 0.95,
+        handPattern: "glide",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
-    slot: options.slot ?? "stage.under-hands",
+    slot: options.slot ?? "stage.desk",
     handGuide,
+    states,
+    hitArea: { x: 0, y: 0.0, width: 1.66, height: 0.54 },
     parameters: {
       size: { min: 0.75, max: 1.25, default: 1 },
     },
@@ -954,13 +1291,46 @@ export function defineDeskTablet(options: DefineStagePropOptions): Attachment {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
+      const ps = context.propState;
       const privacy = inp?.privacy ?? 0;
-      const keyGlow = inp?.active && privacy <= 0.3 ? inp.keyHighlight : 0;
-      const ptrX = inp?.active ? clamp(inp.pointer.x, -1, 1) : 0.12;
-      const ptrY = inp?.active ? clamp(inp.pointer.y, -1, 1) : -0.02;
-      const penPress = inp?.active
-        ? Math.max(inp.pointerLeft, inp.pointerRight)
-        : 0;
+      const sketchW = privacy <= 0.3 ? propStateWeight(ps, "sketch") : 0;
+      const detailW = privacy <= 0.3 ? propStateWeight(ps, "detail") : 0;
+      const drawW = clamp(sketchW + detailW, 0, 1);
+      const livePtr = Boolean(inp?.active && inp.pointerWeight > 0.05);
+      const theta = ps?.active ? ps.phase * Math.PI * 2 : 0;
+      const keyGlow = Math.max(
+        inp?.active && privacy <= 0.3 ? inp.keyHighlight : 0,
+        detailW * (0.45 + 0.35 * Math.sin(theta * 2)),
+      );
+      const stateX =
+        sketchW * Math.sin(theta * 0.5) * 0.74 +
+        detailW * (0.18 + Math.sin(theta) * 0.26);
+      const stateY =
+        sketchW * Math.sin(theta) * 0.45 +
+        detailW * Math.cos(theta * 2) * 0.24;
+      const ptrX = livePtr
+        ? clamp(inp!.pointer.x, -1, 1)
+        : drawW > 0.02
+          ? lerp(0.12, stateX, drawW)
+          : 0.12;
+      const ptrY = livePtr
+        ? clamp(inp!.pointer.y, -1, 1)
+        : drawW > 0.02
+          ? lerp(-0.02, stateY, drawW)
+          : -0.02;
+      const statePress =
+        !livePtr && drawW > 0.05
+          ? clamp(
+              sketchW * (0.35 + 0.35 * Math.abs(Math.sin(theta * 0.5))) +
+                detailW * 0.85,
+              0,
+              1,
+            )
+          : 0;
+      const penPress = Math.max(
+        inp?.active ? Math.max(inp.pointerLeft, inp.pointerRight) : 0,
+        statePress,
+      );
 
       const topY = -0.21 * s;
       const botY = 0.22 * s;
@@ -995,7 +1365,7 @@ export function defineDeskTablet(options: DefineStagePropOptions): Attachment {
         `L ${r2(px + ux * tipJoint - nx * wBase)} ${r2(py + uy * tipJoint - ny * wBase)} Z`,
       ].join(" ");
 
-      const shapes: Shape[] = [
+      const shapes: (Shape & { slot?: string })[] = [
         // Airy paper tablet frame with bold ink outline (exact same family as Mechanical Desk)
         {
           id: "tb-body",
@@ -1116,11 +1486,12 @@ export function defineDeskTablet(options: DefineStagePropOptions): Attachment {
         }
       }
 
-      // Crisp paper-filled tapered stylus pen with bold ink outline
+      // Crisp paper-filled tapered stylus pen held in paw (above body & collar, gripped underneath paw)
       shapes.push(
         {
           id: "tb-pen-body",
           kind: "path",
+          slot: "stage.under-hands",
           surface: "none",
           attrs: {
             d: penPath,
@@ -1133,6 +1504,7 @@ export function defineDeskTablet(options: DefineStagePropOptions): Attachment {
         {
           id: "tb-pen-grip",
           kind: "line",
+          slot: "stage.under-hands",
           surface: "none",
           attrs: {
             x1: r2(px + ux * tipJoint + nx * wBase * 0.85),
@@ -1185,11 +1557,44 @@ export function definePropGuitar(options: DefineStagePropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "gentle",
+      label: "Gentle Strum",
+      description: "Warm, unhurried acoustic strumming",
+      petReaction: {
+        headPitch: 0.12,
+        headSway: 0.34,
+        bodyBounce: 0.22,
+        rhythmHz: 1.25,
+        faceCue: "cozy",
+        handDrive: 0.65,
+        handPattern: "strum",
+      },
+    },
+    {
+      id: "solo",
+      label: "Upbeat Solo",
+      description: "Energetic rapid acoustic solo",
+      petReaction: {
+        headPitch: 0.08,
+        headSway: 0.64,
+        bodyBounce: 0.58,
+        rhythmHz: 3.4,
+        faceCue: "excited",
+        handDrive: 1.0,
+        handPattern: "strum",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0.05, y: -0.34, width: 1.48, height: 0.86 },
     parameters: {
       size: { min: 0.75, max: 1.25, default: 1 },
     },
@@ -1197,7 +1602,12 @@ export function definePropGuitar(options: DefineStagePropOptions): Attachment {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const activeAudio = Boolean(inp?.active && inp.privacy <= 0.3);
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const activeAudio = Boolean(inp?.active && privacy <= 0.3);
+      const gentleW = privacy <= 0.3 ? propStateWeight(ps, "gentle") : 0;
+      const soloW = privacy <= 0.3 ? propStateWeight(ps, "solo") : 0;
+      const strumStateW = clamp(gentleW + soloW, 0, 1);
       const keyPops = activeAudio ? inp!.floatingKeys : [];
       // Prefer right-hand / two-hand strums so left-hand fret slides don't cut off outgoing waves,
       // while still reacting smoothly if the user only types left-hand keys.
@@ -1212,32 +1622,40 @@ export function definePropGuitar(options: DefineStagePropOptions): Attachment {
         activeAudio && inp!.sincePointer < 0.52
           ? 1 - smoothstep(0.22, 0.52, inp!.sincePointer)
           : 0;
-      const frenzy = activeAudio
-        ? clamp(
-            Math.max(
-              typing,
-              Math.max(0, activeStrums.length - 1) * 0.28,
-              ptrBurst * 0.85,
-              ptrFade * 0.35,
-            ),
-            0,
-            1,
-          )
-        : 0;
+      const frenzy = clamp(
+        Math.max(
+          activeAudio
+            ? Math.max(
+                typing,
+                Math.max(0, activeStrums.length - 1) * 0.28,
+                ptrBurst * 0.85,
+                ptrFade * 0.35,
+              )
+            : 0,
+          soloW * 0.92 + gentleW * 0.18,
+        ),
+        0,
+        1,
+      );
       const smoothFrenzy = frenzy * frenzy * (3 - 2 * frenzy);
-      const grooveEnergy = activeAudio
-        ? clamp(
-            Math.max(typing, keyHighlight * 0.85, ptrBurst, ptrFade * 0.45),
-            0,
-            1,
-          )
-        : 0;
+      const grooveEnergy = clamp(
+        Math.max(
+          activeAudio
+            ? Math.max(typing, keyHighlight * 0.85, ptrBurst, ptrFade * 0.45)
+            : 0,
+          strumStateW * lerp(0.55, 1.0, soloW),
+        ),
+        0,
+        1,
+      );
       const latestPluckAge =
         activeStrums.length > 0
           ? activeStrums[activeStrums.length - 1]!.age
           : Infinity;
       const singleWeight =
-        clamp(1 - smoothFrenzy * 1.4, 0, 1) * (1 - clamp(ptrFade * 2, 0, 1));
+        clamp(1 - smoothFrenzy * 1.4, 0, 1) *
+        (1 - clamp(ptrFade * 2, 0, 1)) *
+        (1 - clamp(strumStateW * 1.6, 0, 1));
 
       const ang = 0.435; // ~25 deg
       const ca = Math.cos(ang);
@@ -1456,6 +1874,22 @@ export function definePropGuitar(options: DefineStagePropOptions): Attachment {
             maxAlpha: 0.56 * ptrFade,
             maxSw: 0.022,
             swaySeed: i * 1.9,
+          });
+        }
+      }
+
+      // State-driven phase-locked acoustic waves (gentle warm ripple vs solo multi-wave!)
+      if (ps?.active && strumStateW > 0.04 && waves.length === 0) {
+        const count = soloW > 0.35 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const p = (((ps.phase + i * 0.5) % 1) + 1) % 1;
+          waves.push({
+            id: `gt-wave-s${i}`,
+            p,
+            maxR: lerp(0.24, 0.31, soloW),
+            maxAlpha: lerp(0.5, 0.66, soloW) * strumStateW,
+            maxSw: lerp(0.02, 0.026, soloW),
+            swaySeed: i * 2.1 + 0.7,
           });
         }
       }

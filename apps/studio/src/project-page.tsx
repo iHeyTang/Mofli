@@ -1,10 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
-import { ArrowDownToLine, FileJson, Code2 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowDownToLine, FileJson, Code2, Sparkles, Copy } from "lucide-react";
 import { projectMode, projectKey } from "./catalog.js";
 import { useModel, Action } from "./components.js";
+import { AiImportDialog } from "./create-pet.js";
 import { download, exportFrameSvg } from "./files.js";
 export function ProjectPage() {
   const m = useModel();
+  const navigate = useNavigate();
   const restore = useMutation({
     mutationFn: async () => {
       const value = localStorage.getItem("mofli.pet.v1");
@@ -17,7 +20,7 @@ export function ProjectPage() {
     <main className="project-page">
       <h1>从工作台，到你的应用。</h1>
       <p className="project-intro">
-        保存一份可继续编辑的宠物，或者把它带进自己的项目。
+        保存一份可继续编辑的宠物，用 AI 纯 JSON 协议生成全新物种，或者把它带进自己的项目。
       </p>
       <div className="delivery-grid">
         <section>
@@ -59,6 +62,49 @@ export function ProjectPage() {
           <p>运行包保留鼠标与键盘交互，无需安装 Studio。</p>
           <code>mountPet(container)</code>
         </section>
+        <section className="ai-protocol-card">
+          <Sparkles size={24} />
+          <h2>AI 纯 JSON 创作协议</h2>
+          <p>
+            零可执行代码、无需内置模型密钥。把能力说明书或 JSON Schema 发给任意大模型，即可直接生成全新基础轮廓、3D 体表纹样、自定义饰品与互动道具，并一键载入工作台实时预览。
+          </p>
+          <div className="ai-protocol-actions">
+            <Action
+              primary
+              id="copy-ai-prompt"
+              onPress={() => void m.copyAiPrompt()}
+            >
+              <Copy size={15} />
+              复制 AI 提示词
+            </Action>
+            <Action
+              id="copy-ai-schema"
+              onPress={() => void m.copyAiSchema()}
+            >
+              <FileJson size={15} />
+              复制 JSON Schema
+            </Action>
+            <Action
+              id="save-bundle"
+              onPress={() => {
+                download(
+                  JSON.stringify(m.exportBundle(), null, 2),
+                  m.skin.id + ".bundle.json",
+                );
+                m.changed("已导出自包含 CreatureBundle");
+              }}
+            >
+              <ArrowDownToLine size={15} />
+              导出角色包 Bundle
+            </Action>
+            <AiImportDialog
+              triggerId="project-ai-import"
+              triggerLabel="粘贴 AI JSON 载入"
+              triggerClassName="ai-import-inline-btn"
+              onLoaded={() => void navigate({ to: "/" })}
+            />
+          </div>
+        </section>
       </div>
       <div className="project-detail">
         <h3>当前项目</h3>
@@ -73,7 +119,7 @@ export function ProjectPage() {
           </div>
           <div>
             <dt>骨架</dt>
-            <dd>{m.entry.rig.id}</dd>
+            <dd>{m.entry.name} ({m.entry.rig.id})</dd>
           </div>
           <div>
             <dt>饰品</dt>

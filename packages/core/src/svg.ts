@@ -228,6 +228,8 @@ export function createSvgRenderer(
   container.append(svg);
   let underSvg: SVGSVGElement | null = null;
   let underBody: SVGGElement | null = null;
+  let propSvg: SVGSVGElement | null = null;
+  let propBody: SVGGElement | null = null;
   let overSvg: SVGSVGElement | null = null;
   let overBody: SVGGElement | null = null;
   const nodes = new Map<string, SVGElement>();
@@ -242,6 +244,7 @@ export function createSvgRenderer(
   });
   const bodySlot = makeSlot();
   const behindSlot = makeSlot();
+  const midSlot = makeSlot();
   const overlaySlot = makeSlot();
   let cachedCssSide = 0;
   let resizeObserver: ResizeObserver | null = null;
@@ -255,7 +258,7 @@ export function createSvgRenderer(
     resizeObserver.observe(svg);
   }
 
-  function ensureSvgLayer(kind: "under" | "over"): {
+  function ensureSvgLayer(kind: "under" | "prop" | "over"): {
     el: SVGSVGElement;
     group: SVGGElement;
   } {
@@ -272,12 +275,26 @@ export function createSvgRenderer(
       }
       return { el: underSvg, group: underBody };
     }
+    if (kind === "prop") {
+      if (!propSvg || !propBody) {
+        propSvg = document.createElementNS(NS, "svg");
+        propSvg.setAttribute("aria-hidden", "true");
+        propSvg.setAttribute("data-mofli-surface-svg", "prop");
+        propSvg.style.cssText =
+          "position:absolute;overflow:visible;pointer-events:none;margin:0;padding:0;border:0;max-width:none;max-height:none;box-sizing:content-box;display:none;z-index:5;";
+        propBody = document.createElementNS(NS, "g");
+        propSvg.append(propBody);
+        if (overSvg) container.insertBefore(propSvg, overSvg);
+        else container.append(propSvg);
+      }
+      return { el: propSvg, group: propBody };
+    }
     if (!overSvg || !overBody) {
       overSvg = document.createElementNS(NS, "svg");
       overSvg.setAttribute("aria-hidden", "true");
       overSvg.setAttribute("data-mofli-surface-svg", "over");
       overSvg.style.cssText =
-        "position:absolute;overflow:visible;pointer-events:none;margin:0;padding:0;border:0;max-width:none;max-height:none;box-sizing:content-box;display:none;z-index:5;";
+        "position:absolute;overflow:visible;pointer-events:none;margin:0;padding:0;border:0;max-width:none;max-height:none;box-sizing:content-box;display:none;z-index:7;";
       overBody = document.createElementNS(NS, "g");
       overSvg.append(overBody);
       container.append(overSvg);
@@ -290,8 +307,10 @@ export function createSvgRenderer(
     active: {
       behind: boolean;
       body: boolean;
+      mid: boolean;
       overlay: boolean;
       underSvg: boolean;
+      propSvg: boolean;
       overSvg: boolean;
     },
   ) {
@@ -326,17 +345,20 @@ export function createSvgRenderer(
     const ox = hasPixels ? svgLeft + (svgW - viewBox.width * scale) / 2 : 0;
     const oy = hasPixels ? svgTop + (svgH - viewBox.height * scale) / 2 : 0;
 
-    // 6-layer exact interleaving:
-    // 0: underSvg (non-shadable behind-body shapes)
+    // 8-layer exact 3D interleaving:
+    // 0: underSvg (stage.desk flat props & non-shadable behind-body shapes)
     // 1: behindSlot mirror (shadable behind-body shapes)
-    // 2: bodySlot mirror (GPU body + merged ears + body decals)
-    // 3: main svg (hit-area, face, stage.under-hands props, mid accessories)
-    // 4: overlaySlot mirror (GPU 3D paws & foreground shadable accessories)
-    // 5: overSvg (stage.over-hands props, floating keycaps, FX, cues)
+    // 2: bodySlot mirror (GPU body + merged ears + body decals + Skin.markings)
+    // 3: main svg (hit-area, eyes/pupils, and mid shapes before midSlot)
+    // 4: midSlot mirror (optional GPU head.overlay accessories behind foreground props)
+    // 5: propSvg (optional foreground stage.under-hands prop between midSlot and paws)
+    // 6: overlaySlot mirror (GPU 3D paws, or all post-body shadable shapes when unsplit)
+    // 7: overSvg (stage.over-hands props, floating keycaps, FX, cues)
     const layers: [GpuSlot, number, string, boolean][] = [
       [behindSlot, 1, "behind", active.behind],
       [bodySlot, 2, "body", active.body],
-      [overlaySlot, 4, "overlay", active.overlay],
+      [midSlot, 4, "mid", active.mid],
+      [overlaySlot, 6, "overlay", active.overlay],
     ];
     for (const [slot, zIndex, name, isActive] of layers) {
       if (
@@ -417,6 +439,7 @@ export function createSvgRenderer(
       el.style.display = "block";
     };
     syncSvgLayer(underSvg, active.underSvg);
+    syncSvgLayer(propSvg, active.propSvg);
     syncSvgLayer(overSvg, active.overSvg);
   }
 
@@ -689,9 +712,11 @@ export function createSvgRenderer(
     // Optional GPU surface layers (active only for non-matte materials)
     let surfaceNode: SVGElement | null = null;
     let behindAccNode: SVGElement | null = null;
+    let midAccNode: SVGElement | null = null;
     let overlayAccNode: SVGElement | null = null;
     const hiddenAccIds = new Set<string>();
     let lastBehindAccId: string | null = null;
+    let lastMidAccId: string | null = null;
     let lastOverlayAccId: string | null = null;
 
     const surf = surfaceMode !== "none" ? frame.surface : undefined;
@@ -706,7 +731,7 @@ export function createSvgRenderer(
       if (surf.decalMaskId) {
         for (const s of frame.shapes) {
           if (
-            s.id.startsWith("attachment-") &&
+            (s.id.startsWith("attachment-") || s.id.startsWith("skin-marking-")) &&
             s.mask === surf.decalMaskId &&
             !s.paint
           ) {
@@ -723,9 +748,11 @@ export function createSvgRenderer(
         ? unionBox(box, measureShapesBox(mergedParts, box))
         : box;
 
-      // Partition remaining shadable attachment shapes into behind-body vs overlay layers
+      // Partition remaining shadable shapes into behind-body vs post-body; if a non-shadable
+      // foreground prop (surface: "none") sits between head.overlay accessories and front paws,
+      // split post-body shadable shapes into midAccs (behind prop) and overlayAccs (above prop).
       const behindAccs: Shape[] = [];
-      const overlayAccs: Shape[] = [];
+      const postShadable: { idx: number; shape: Shape }[] = [];
       for (let i = 0; i < frame.shapes.length; i++) {
         const s = frame.shapes[i]!;
         if (mergedIds.has(s.id) || decalIds.has(s.id)) continue;
@@ -734,13 +761,47 @@ export function createSvgRenderer(
           behindAccs.push(s);
           lastBehindAccId = s.id;
         } else if (i > replaceIndex) {
-          overlayAccs.push(s);
-          lastOverlayAccId = s.id;
+          postShadable.push({ idx: i, shape: s });
         }
       }
+      let splitDivider = -1;
+      if (postShadable.length >= 2) {
+        const firstPost = postShadable[0]!.idx;
+        const lastPost = postShadable[postShadable.length - 1]!.idx;
+        for (let i = firstPost + 1; i < lastPost; i++) {
+          const s = frame.shapes[i]!;
+          if (
+            s.surface === "none" &&
+            s.id.startsWith("attachment-") &&
+            !mergedIds.has(s.id) &&
+            !decalIds.has(s.id)
+          ) {
+            splitDivider = i;
+            break;
+          }
+        }
+      }
+      const midAccs: Shape[] = [];
+      const overlayAccs: Shape[] = [];
+      for (const item of postShadable) {
+        if (splitDivider >= 0 && item.idx < splitDivider) {
+          midAccs.push(item.shape);
+          lastMidAccId = item.shape.id;
+        } else {
+          overlayAccs.push(item.shape);
+          lastOverlayAccId = item.shape.id;
+        }
+      }
+      const allPostAccs = midAccs.length ? [...midAccs, ...overlayAccs] : overlayAccs;
       // Stabilize accessory GPU layer boxes against host viewBox so moving paws never thrash <foreignObject> geometry
+      const midBox = midAccs.length
+        ? unionBox(box, measureShapesBox(midAccs, box))
+        : undefined;
       const overlayBox = overlayAccs.length
         ? unionBox(box, measureShapesBox(overlayAccs, box))
+        : undefined;
+      const allPostBox = allPostAccs.length
+        ? unionBox(box, measureShapesBox(allPostAccs, box))
         : undefined;
       const behindBox = behindAccs.length
         ? unionBox(box, measureShapesBox(behindAccs, box))
@@ -754,8 +815,8 @@ export function createSvgRenderer(
             surf,
             bodyBox,
             mergedParts,
-            overlayAccs,
-            overlayBox,
+            allPostAccs,
+            allPostBox,
             surfaceDecals,
           )
         ) {
@@ -768,6 +829,13 @@ export function createSvgRenderer(
           if (renderAccessoriesToCanvas(out.canvas, surf, behindAccs, behindBox)) {
             behindAccNode = out.fo;
             for (const s of behindAccs) hiddenAccIds.add(s.id);
+          }
+        }
+        if (surfaceNode && midAccs.length && midBox) {
+          const out = ensureCanvas(midSlot, surf.kind, "data-mofli-surface-mid", midBox);
+          if (renderAccessoriesToCanvas(out.canvas, surf, midAccs, midBox)) {
+            midAccNode = out.fo;
+            for (const s of midAccs) hiddenAccIds.add(s.id);
           }
         }
         if (surfaceNode && overlayAccs.length && overlayBox) {
@@ -783,8 +851,8 @@ export function createSvgRenderer(
           bodyBox,
           896,
           mergedParts,
-          overlayAccs,
-          overlayBox,
+          allPostAccs,
+          allPostBox,
           surfaceDecals,
         );
         if (dataUrl) {
@@ -799,6 +867,13 @@ export function createSvgRenderer(
             for (const s of behindAccs) hiddenAccIds.add(s.id);
           }
         }
+        if (surfaceNode && midAccs.length && midBox) {
+          const accUrl = renderAccessoriesToDataUrl(surf, midAccs, midBox, 896);
+          if (accUrl) {
+            midAccNode = ensureImage(midSlot, surf.kind, "data-mofli-surface-mid", midBox, accUrl);
+            for (const s of midAccs) hiddenAccIds.add(s.id);
+          }
+        }
         if (surfaceNode && overlayAccs.length && overlayBox) {
           const accUrl = renderAccessoriesToDataUrl(surf, overlayAccs, overlayBox, 896);
           if (accUrl) {
@@ -811,10 +886,12 @@ export function createSvgRenderer(
 
     const ordered: Element[] = [];
     const underOrdered: Element[] = [];
+    const propOrdered: Element[] = [];
     const overOrdered: Element[] = [];
     const splitMirrorLayers = Boolean(useWebKitMirror && surfaceNode);
     const hitShapeId = frame.hitArea?.shape;
     let seenBody = false;
+    let seenMid = false;
     let seenOverlay = false;
 
     for (const shape of frame.shapes) {
@@ -856,6 +933,8 @@ export function createSvgRenderer(
           underOrdered.push(node);
         } else if (overlayAccNode && seenOverlay) {
           overOrdered.push(node);
+        } else if (midAccNode && seenMid) {
+          propOrdered.push(node);
         } else {
           ordered.push(node);
         }
@@ -869,6 +948,10 @@ export function createSvgRenderer(
       if (surfaceNode && surf && shape.id === surf.replaceShapeId) {
         ordered.push(surfaceNode);
         seenBody = true;
+      }
+      if (midAccNode && shape.id === lastMidAccId) {
+        ordered.push(midAccNode);
+        seenMid = true;
       }
       if (overlayAccNode && shape.id === lastOverlayAccId) {
         ordered.push(overlayAccNode);
@@ -892,6 +975,11 @@ export function createSvgRenderer(
     } else if (underBody) {
       reconcileGroup(underBody, []);
     }
+    if (propOrdered.length > 0) {
+      reconcileGroup(ensureSvgLayer("prop").group, propOrdered);
+    } else if (propBody) {
+      reconcileGroup(propBody, []);
+    }
     if (overOrdered.length > 0) {
       reconcileGroup(ensureSvgLayer("over").group, overOrdered);
     } else if (overBody) {
@@ -906,8 +994,10 @@ export function createSvgRenderer(
     syncWebKitMirrors(box, {
       behind: Boolean(behindAccNode),
       body: Boolean(surfaceNode),
+      mid: Boolean(midAccNode),
       overlay: Boolean(overlayAccNode),
       underSvg: underOrdered.length > 0,
+      propSvg: propOrdered.length > 0,
       overSvg: overOrdered.length > 0,
     });
     currentFrame = frame;
@@ -962,6 +1052,67 @@ export function createSvgRenderer(
         point: { x: x * 2 - 1, y: y * 2 - 1 },
       };
     },
+    hitTestAttachment(
+      clientX: number,
+      clientY: number,
+    ): {
+      id: string;
+      type: string;
+      mount: string;
+      point: { x: number; y: number };
+    } | null {
+      const hits = currentFrame?.attachmentHits;
+      if (!hits || hits.length === 0) return null;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      // Reverse order so foreground props/accessories match first
+      for (let i = hits.length - 1; i >= 0; i--) {
+        const target = hits[i]!;
+        const nx = (pt.x - target.cx) / Math.max(1, target.rx);
+        const ny = (pt.y - target.cy) / Math.max(1, target.ry);
+        if (Math.abs(nx) <= 1 && Math.abs(ny) <= 1) {
+          return {
+            id: target.id,
+            type: target.type,
+            mount: target.mount,
+            point: {
+              x: Math.max(-1, Math.min(1, nx)),
+              y: Math.max(-1, Math.min(1, ny)),
+            },
+          };
+        }
+      }
+      return null;
+    },
+    getMountClientPoint(
+      mountId: string,
+      member?: string,
+    ): { x: number; y: number; scale: number; visibility: number } | null {
+      const rootMount = currentFrame?.mounts?.[mountId];
+      const m = member ? rootMount?.members?.[member] : rootMount;
+      if (!m) return null;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const ox = m.volume ? m.volume.origin.x : m.matrix[4];
+      const oy = m.volume ? m.volume.origin.y : m.matrix[5];
+      const localScale = m.volume
+        ? m.volume.scale
+        : Math.hypot(m.matrix[0], m.matrix[1]);
+      const p0 = new DOMPoint(ox, oy).matrixTransform(ctm);
+      const p1 = new DOMPoint(ox + localScale, oy).matrixTransform(ctm);
+      return {
+        x: p0.x,
+        y: p0.y,
+        scale: Math.hypot(p1.x - p0.x, p1.y - p0.y),
+        visibility: m.visibility,
+      };
+    },
+    toSvgString(): string {
+      const clone = svg.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute("xmlns", NS);
+      return new XMLSerializer().serializeToString(clone);
+    },
     setDebug(value: boolean) {
       debug = value;
     },
@@ -970,7 +1121,7 @@ export function createSvgRenderer(
       dead = true;
       resizeObserver?.disconnect();
       resizeObserver = null;
-      for (const slot of [bodySlot, behindSlot, overlaySlot]) {
+      for (const slot of [bodySlot, behindSlot, midSlot, overlaySlot]) {
         slot.mirror?.remove();
         slot.fo = null;
         slot.canvas = null;
@@ -980,9 +1131,12 @@ export function createSvgRenderer(
         slot.box = null;
       }
       underSvg?.remove();
+      propSvg?.remove();
       overSvg?.remove();
       underSvg = null;
       underBody = null;
+      propSvg = null;
+      propBody = null;
       overSvg = null;
       overBody = null;
       svg.remove();

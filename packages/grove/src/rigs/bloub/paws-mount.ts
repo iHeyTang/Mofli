@@ -8,6 +8,7 @@ import {
   type MountFrame,
   type MountFrames,
   type Point,
+  type ResolvedPropReaction,
   type SemanticIntent,
   type Shape,
 } from "@mofli/core";
@@ -365,6 +366,7 @@ export interface PawsMountInput {
   reducedMotion: boolean;
   input?: Readonly<InputActivityState>;
   handGuide?: Readonly<HandPoseGuide>;
+  propReaction?: Readonly<ResolvedPropReaction>;
 }
 
 const smoothstep = (e0: number, e1: number, x: number) => {
@@ -529,9 +531,9 @@ export function renderPawsMount(input: PawsMountInput): PawsLayerOutput {
     // 1. Prop-driven holding / resting / canned-action hand pose from declarative HandPoseGuide
     const restZone = side === "left" ? guide?.leftRest : guide?.rightRest;
     const detachedByAction = input.stateId ? DETACH_PROP_STATES.has(input.stateId) : false;
+    const relaxGuard =
+      1 - Math.max(clamp(input.petting, 0, 1), clamp(input.sleepiness, 0, 1)) * 0.85;
     if (guide && restZone && !detachedByAction) {
-      const relaxGuard =
-        1 - Math.max(clamp(input.petting, 0, 1), clamp(input.sleepiness, 0, 1)) * 0.85;
       const holdWeight = clamp(guide.restStrength ?? 0.85, 0, 1) * relaxGuard;
       if (holdWeight > 0.01) {
         let nx = 0;
@@ -575,22 +577,136 @@ export function renderPawsMount(input: PawsMountInput): PawsLayerOutput {
       }
     }
 
-    // 2. Real-time external input kinematics: smooth cross-faded typing, pointer/stylus/strum, coupled lift, and privacy cover-eyes
-    if (activity?.active) {
-      const hand = side === "left" ? activity.leftHand : activity.rightHand;
+    // 1.5 Continuous generic prop-state hand rhythm (slow vs rapid typing, strum, glide, tap-right, hold)
+    const propReaction = input.propReaction;
+    const hasCoupledLift =
+      Boolean(guide?.coupledLift) || (propReaction?.liftWeight ?? 0) > 0.005;
+    if (
+      propReaction?.active &&
+      !input.reducedMotion &&
+      !detachedByAction &&
+      !hasCoupledLift
+    ) {
+      const drive = clamp(propReaction.handDrive, 0, 1) * relaxGuard;
+      const theta = propReaction.phase * Math.PI * 2;
+      const pat = propReaction.handPattern;
+      if (drive > 0.005 && pat !== "idle") {
+        let pZone: HandZoneTarget | undefined;
+        let nx = 0;
+        let ny = 0;
+        let press = 0;
+        let weight = drive;
+        let extraTilt = 0;
+        if (pat === "alternate") {
+          const pPhase = theta + (side === "right" ? Math.PI : 0);
+          press = Math.pow(Math.max(0, Math.sin(pPhase)), 0.68) * drive;
+          nx = Math.sin(theta * 0.37 + sign * 1.1) * 0.56;
+          ny = Math.cos(theta * 0.29 + sign * 0.6) * 0.34;
+          extraTilt = -sign * (0.1 - press * 0.24);
+          pZone =
+            (side === "left"
+              ? guide?.leftKey ?? guide?.leftRest
+              : guide?.rightKey ?? guide?.rightRest) ?? DEFAULT_KEY_ZONE;
+        } else if (pat === "strum") {
+          if (side === "left") {
+            nx = Math.sin(theta * 0.25) * 0.62;
+            ny = Math.cos(theta * 0.5) * 0.14;
+            press = (0.25 + 0.22 * Math.sin(theta * 0.5)) * drive;
+            pZone = guide?.leftKey ?? guide?.leftRest;
+          } else {
+            const strum = Math.sin(theta);
+            ny = strum * 0.42;
+            press = Math.pow(Math.max(0, strum), 0.65) * drive;
+            extraTilt = strum * 0.18;
+            pZone = guide?.rightKey ?? guide?.rightRest;
+          }
+        } else if (pat === "tap-right") {
+          if (side === "right") {
+            const strike = Math.pow(Math.max(0, Math.sin(theta)), 0.62) * drive;
+            ny = -strike * 0.12;
+            press = strike;
+            extraTilt = -0.14 + strike * 0.32;
+            pZone = guide?.rightKey ?? guide?.rightRest ?? DEFAULT_KEY_ZONE;
+          } else {
+            ny = Math.sin(theta * 0.5) * 0.08 * drive;
+            weight = drive * 0.5;
+            pZone = guide?.leftRest ?? guide?.leftKey;
+          }
+        } else if (pat === "glide") {
+          if (side === "right") {
+            nx = Math.sin(theta * 0.5) * 0.68;
+            ny = Math.sin(theta) * 0.42;
+            press = Math.pow(Math.max(0, Math.sin(theta * 1.5)), 6) * 0.65 * drive;
+            extraTilt = clamp(nx * 0.18, -0.25, 0.25);
+            pZone = guide?.rightPointer ?? guide?.rightRest ?? DEFAULT_POINTER_ZONE;
+          } else {
+            ny = Math.sin(theta * 0.5) * 0.08 * drive;
+            weight = drive * 0.45;
+            pZone = guide?.leftRest ?? guide?.leftKey;
+          }
+        } else if (pat === "hold") {
+          ny = Math.sin(theta + (side === "right" ? 0.4 : 0)) * 0.14 * drive;
+          press = (0.14 + 0.14 * Math.sin(theta)) * drive;
+          pZone =
+            side === "left"
+              ? guide?.leftRest ?? guide?.leftKey
+              : guide?.rightRest ?? guide?.rightKey;
+        }
+        if (pZone) {
+          const target = evalZone(pZone, nx, ny, press);
+          px = lerp(px, target.x, weight);
+          py = lerp(py, target.y, weight);
+          wz = lerp(wz, 0.92 + press * 0.08, weight);
+          worldTilt = lerp(worldTilt, target.tilt + extraTilt, weight);
+          elongate = lerp(elongate, 1.02 + press * 0.12, weight);
+        }
+      }
+    }
+
+    // 2. Real-time external input kinematics & coupled lift (live input layers cleanly over state rhythm; privacy shield wins)
+    if (activity?.active || (hasCoupledLift && propReaction?.active)) {
+      const hand = activity?.active
+        ? side === "left"
+          ? activity.leftHand
+          : activity.rightHand
+        : undefined;
       if (!input.reducedMotion) {
-        if (guide?.coupledLift) {
-          const lift = clamp(activity.engageWeight, 0, 1);
+        if (hasCoupledLift) {
+          const liveLift =
+            guide?.coupledLift && activity?.active
+              ? clamp(activity.engageWeight, 0, 1)
+              : 0;
+          const stateLift =
+            propReaction?.active && !detachedByAction
+              ? clamp(propReaction.liftWeight, 0, 1) * relaxGuard
+              : 0;
+          const lift = Math.max(liveLift, stateLift);
           if (lift > 0.005) {
             const liftZone =
               (side === "left"
-                ? guide.leftKey ?? guide.leftRest
-                : guide.rightKey ?? guide.rightRest) ?? DEFAULT_KEY_ZONE;
-            const press =
+                ? guide?.leftKey ?? guide?.leftRest
+                : guide?.rightKey ?? guide?.rightRest) ?? DEFAULT_KEY_ZONE;
+            const livePress =
+              activity?.active && hand
+                ? side === "right"
+                  ? Math.max(hand.press, activity.pointerLeft, activity.pointerRight)
+                  : hand.press * 0.35
+                : 0;
+            const theta = (propReaction?.phase ?? 0) * Math.PI * 2;
+            const statePress =
+              propReaction?.active &&
+              propReaction.handPattern === "tap-right" &&
               side === "right"
-                ? Math.max(hand.press, activity.pointerLeft, activity.pointerRight)
-                : hand.press * 0.35;
-            const target = evalZone(liftZone, 0, 0, press);
+                ? Math.pow(Math.max(0, Math.sin(theta)), 0.6) *
+                  propReaction.handDrive *
+                  relaxGuard
+                : 0;
+            const stateBob =
+              propReaction?.active && propReaction.handPattern === "hold"
+                ? Math.sin(theta) * 0.04 * propReaction.handDrive * relaxGuard
+                : 0;
+            const press = Math.max(livePress, statePress);
+            const target = evalZone(liftZone, 0, stateBob, press);
             px = lerp(px, target.x, lift);
             py = lerp(py, target.y, lift);
             wz = lerp(wz, 0.96 + press * 0.06, lift);
@@ -601,7 +717,7 @@ export function renderPawsMount(input: PawsMountInput): PawsLayerOutput {
             );
             elongate = lerp(elongate, 1.02 + press * 0.1, lift);
           }
-        } else {
+        } else if (activity?.active && hand) {
           const ptrW = side === "right" ? clamp(activity.pointerWeight ?? 0, 0, 1) : 0;
           const keyActive = hand.press > 0.02 || hand.sinceTap < 1.32;
           if (keyActive) {
@@ -650,7 +766,7 @@ export function renderPawsMount(input: PawsMountInput): PawsLayerOutput {
       }
 
       // Privacy shield takes absolute priority: smoothly lift both paws to cover the eyes
-      if (activity.privacy > 0.005) {
+      if (activity?.active && activity.privacy > 0.005) {
         const p = clamp(activity.privacy, 0, 1);
         const eyeMember = eyesMount?.members?.[side];
         const eyeX =

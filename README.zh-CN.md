@@ -15,7 +15,7 @@
 npx @mofli/studio
 ```
 
-打开终端显示的地址，选择 Grove 内置资源、调整参数并保存宠物 JSON。需要开发自己的资源和导出运行包时，创建下面的独立项目。
+打开终端显示的地址，选择 Grove 内置资源、调整参数、导入/导出纯 JSON 的 `CreatureBundle`，或保存宠物 JSON。需要开发自己的资源和导出运行包时，创建下面的独立项目。
 
 ## 在 Studio 中开发自己的资源
 
@@ -94,7 +94,7 @@ pet.destroy();
 
 ## 运行边界
 
-Mofli 是受约束的 SVG / 2.5D 引擎，不提供任意三维物体相交或碰撞求解。资源包代码按可信代码执行，没有不可信插件沙箱。Core 默认入口不依赖 DOM；浏览器能力通过 `@mofli/core/browser` 使用。
+Mofli 是受约束的 SVG / 2.5D 引擎，不提供任意三维物体相交或碰撞求解。骨架与 npm 资源包按可信代码执行，没有不可信插件沙箱；皮肤、声明式饰品与 `CreatureBundle` 为经校验的纯 JSON 数据（不包含脚本执行）。Core 默认入口不依赖 DOM；浏览器能力通过 `@mofli/core/browser` 使用。
 
 ## 官网与 superun
 

@@ -37,7 +37,7 @@ export interface EyeGeometry {w:number;h:number;bend:number;curve:number;heart:n
  */
 export function expressiveEye(g:EyeGeometry,socket=false):{d:string;sx:number;sy:number} {
  const mix=Math.max(0,Math.min(1,g.curve));
- const rim=Math.min(g.w,g.h,10)/2;
+ const rim=Math.min(g.w*.28,g.h*.5,5);
  const halfWidth=Math.max(.001,g.w/2-rim);
  const opening=Math.max(.001,g.h/2-rim);
  // Limit curvature so the inner rounded rim cannot fold over itself.
@@ -49,7 +49,8 @@ export function expressiveEye(g:EyeGeometry,socket=false):{d:string;sx:number;sy
   const y=-bend*arch+side*opening*arch*arch;
   const slope=(2*bend*q-side*4*opening*q*arch)/halfWidth;
   const length=Math.hypot(slope,1);
-  return {x:q*halfWidth-side*rim*slope/length,y:y+side*rim/length};
+  const dx=Math.max(-halfWidth*.45,Math.min(halfWidth*.45,-side*rim*slope/length));
+  return {x:q*halfWidth+dx,y:y+side*rim/length};
  };
  // Explicit semicircular caps avoid undersampling a degenerate closed ellipse.
  // Upper and lower lids retain their own ordered samples throughout opening.

@@ -218,6 +218,7 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
     ...(b.slotMasks?{slotMasks:b.slotMasks}:{}),
     ...(b.input?{input:b.input}:{}),
     ...(b.audio?{audio:b.audio}:{}),
+    ...(b.propState?{propState:b.propState}:{}),
     bounds,
     anchors:
       a.anchors.length === b.anchors.length

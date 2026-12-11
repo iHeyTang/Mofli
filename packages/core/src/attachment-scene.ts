@@ -1,16 +1,23 @@
-import {resolveSceneChannels,type SceneChannels} from './scene-values.js';
+import {
+  resolveSceneChannels,
+  validateSceneChannels,
+  type SceneChannels,
+  type SceneRuntimeSignals,
+} from "./scene-values.js";
 import {
   attachmentSolidFaces,
   type AttachmentSolid,
   type AttachmentFace,
 } from "./attachment-solids.js";
 import {
+  createMountContext,
   resolveAttachmentColor,
   type Attachment,
   type AttachmentContext,
+  type AttachmentHitBox,
   type AttachmentPalette,
 } from "./attachments.js";
-import type { Shape } from "./index.js";
+import type { HandPoseGuide, PropStateSpec, Shape } from "./index.js";
 
 export type AttachmentPoint = readonly [number, number, number];
 export type AttachmentSphere = readonly [number, number, number, number];
@@ -169,7 +176,9 @@ export interface AttachmentSceneInput {
   parameters: Readonly<Record<string, number>>;
 }
 export interface AttachmentDefinition {
+  version?: 1;
   id: string;
+  name?: string;
   mount: string;
   slot: string;
   parameters?: Attachment["parameters"];
@@ -178,7 +187,30 @@ export interface AttachmentDefinition {
   /** Optional upward offset (along -down in mount space), applied after scaling. */
   liftParameter?: string;
   space?: "projected" | "flat";
+  /** Optional declarative hand placement & interaction zones for rigs with articulated hands. */
+  handGuide?: HandPoseGuide;
+  /** Optional declarative interactive states supported by this prop. */
+  states?: readonly PropStateSpec[];
+  /** Optional mount-local clickable hit region. */
+  hitArea?: AttachmentHitBox;
   scene: AttachmentScene | ((input: AttachmentSceneInput) => AttachmentScene);
+}
+
+/** Pure JSON serializable accessory or interactive prop definition (zero executable code). */
+export interface DeclarativeAttachmentData {
+  version: 1;
+  id: string;
+  name?: string;
+  mount: string;
+  slot: string;
+  parameters?: Record<string, { min: number; max: number; default: number }>;
+  scaleParameter?: string;
+  liftParameter?: string;
+  space?: "projected" | "flat";
+  handGuide?: HandPoseGuide;
+  states?: PropStateSpec[];
+  hitArea?: AttachmentHitBox;
+  scene: AttachmentScene;
 }
 
 const oval = (
@@ -1994,6 +2026,24 @@ export function renderAttachmentScene(
   }
   return out;
 }
+function signalsFromContext(ctx: AttachmentContext): SceneRuntimeSignals {
+  const propEnergy = ctx.propState?.active ? ctx.propState.intensity : 0;
+  return {
+    propStateId: ctx.propState?.state ?? "idle",
+    values: {
+      "prop.energy": propEnergy,
+      "prop.phase": ctx.propState?.phase ?? 0,
+      "prop.intensity": ctx.propState?.intensity ?? 0,
+      "prop.active": ctx.propState?.active ? 1 : 0,
+      "input.typing": ctx.input?.typingEnergy ?? 0,
+      "input.pointer": ctx.input?.pointerWeight ?? 0,
+      "input.privacy": ctx.input?.privacy ?? 0,
+      "audio.level": ctx.audio?.level ?? 0,
+      "audio.pulse": ctx.audio?.pulse ?? 0,
+    },
+  };
+}
+
 /** Simple accessories provide data; procedural authors receive time/parameters, never the camera. */
 export function defineAttachment(def: AttachmentDefinition): Attachment {
   if (def.scaleParameter && !def.parameters?.[def.scaleParameter])
@@ -2005,13 +2055,21 @@ export function defineAttachment(def: AttachmentDefinition): Attachment {
     mount: def.mount,
     slot: def.slot,
     parameters: def.parameters,
+    ...(def.handGuide ? { handGuide: structuredClone(def.handGuide) } : {}),
+    ...(def.states ? { states: structuredClone(def.states) } : {}),
+    ...(def.hitArea ? { hitArea: structuredClone(def.hitArea) } : {}),
     volume: def.space !== "flat",
     sample: (ctx, parameters) => {
       const authored =
         typeof def.scene === "function"
           ? def.scene({ time: ctx.time, parameters })
           : def.scene;
-      const scene=resolveSceneChannels(authored,ctx.time,parameters);
+      const scene = resolveSceneChannels(
+        authored,
+        ctx.time,
+        parameters,
+        signalsFromContext(ctx),
+      );
       const scale = def.scaleParameter
         ? (parameters[def.scaleParameter] ?? 1)
         : 1;
@@ -2116,4 +2174,440 @@ export function attachmentSceneBuilder(motion?: AttachmentMotion) {
       surface = false,
     ) => add({ kind: "cubic", start, segments }, fill, member, surface),
   };
+}
+
+const DECLARATIVE_ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const DECLARATIVE_MOUNT_RE = /^[a-z][a-z0-9.-]{0,47}$/;
+const DECLARATIVE_SLOT_RE = /^[a-z][a-z0-9.-]{0,47}$/;
+const COLOR_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const SEMANTIC_COLORS = new Set([
+  "none",
+  "ink",
+  "paper",
+  "surface-light",
+  "surface-cream",
+  "surface-deep",
+  "surface-stripe",
+  "surface-accent",
+  "surface-secondary",
+  "surface-tertiary",
+  "surface-blush",
+  "surface-gold",
+  "surface-ombre",
+]);
+const FACE_CUES = new Set(["neutral", "focused", "excited", "cozy", "strain"]);
+const HAND_PATTERNS = new Set([
+  "idle",
+  "alternate",
+  "strum",
+  "hold",
+  "tap-right",
+  "glide",
+]);
+
+function assertFiniteNum(v: unknown, min: number, max: number, label: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) {
+    throw new Error(`Invalid ${label}`);
+  }
+  return v;
+}
+
+function validateHandZone(value: unknown, label: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`Invalid ${label}`);
+  }
+  const z = value as Record<string, unknown>;
+  for (const k of Object.keys(z)) {
+    if (!["rest", "span", "tilt", "pressOffset"].includes(k)) {
+      throw new Error(`Unknown ${label} field: ${k}`);
+    }
+  }
+  const pt = (p: unknown, pLabel: string, bound: number) => {
+    if (!p || typeof p !== "object" || Array.isArray(p)) {
+      throw new Error(`Invalid ${pLabel}`);
+    }
+    const obj = p as Record<string, unknown>;
+    if (Object.keys(obj).some((k) => k !== "x" && k !== "y")) {
+      throw new Error(`Invalid ${pLabel}`);
+    }
+    return {
+      x: assertFiniteNum(obj.x, -bound, bound, `${pLabel}.x`),
+      y: assertFiniteNum(obj.y, -bound, bound, `${pLabel}.y`),
+    };
+  };
+  return {
+    rest: pt(z.rest, `${label}.rest`, 2.5),
+    ...(z.span !== undefined ? { span: pt(z.span, `${label}.span`, 1.5) } : {}),
+    ...(z.tilt !== undefined
+      ? { tilt: assertFiniteNum(z.tilt, -Math.PI, Math.PI, `${label}.tilt`) }
+      : {}),
+    ...(z.pressOffset !== undefined
+      ? { pressOffset: pt(z.pressOffset, `${label}.pressOffset`, 1.2) }
+      : {}),
+  };
+}
+
+function validateHandGuideData(value: unknown, partial = false): HandPoseGuide {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid handGuide");
+  }
+  const g = value as Record<string, unknown>;
+  const allowed = new Set([
+    "mount",
+    "scale",
+    "restStrength",
+    "leftRest",
+    "rightRest",
+    "leftKey",
+    "rightKey",
+    "rightPointer",
+    "coupledLift",
+  ]);
+  for (const k of Object.keys(g)) {
+    if (!allowed.has(k)) throw new Error(`Unknown handGuide field: ${k}`);
+  }
+  const out: HandPoseGuide = {};
+  if (g.mount !== undefined) {
+    if (typeof g.mount !== "string" || !DECLARATIVE_MOUNT_RE.test(g.mount)) {
+      throw new Error("Invalid handGuide.mount");
+    }
+    out.mount = g.mount;
+  }
+  if (g.scale !== undefined) {
+    out.scale = assertFiniteNum(g.scale, 0.25, 2.5, "handGuide.scale");
+  }
+  if (g.restStrength !== undefined) {
+    out.restStrength = assertFiniteNum(g.restStrength, 0, 1, "handGuide.restStrength");
+  }
+  if (g.leftRest !== undefined) out.leftRest = validateHandZone(g.leftRest, "handGuide.leftRest");
+  if (g.rightRest !== undefined) out.rightRest = validateHandZone(g.rightRest, "handGuide.rightRest");
+  if (g.leftKey !== undefined) out.leftKey = validateHandZone(g.leftKey, "handGuide.leftKey");
+  if (g.rightKey !== undefined) out.rightKey = validateHandZone(g.rightKey, "handGuide.rightKey");
+  if (g.rightPointer !== undefined) {
+    out.rightPointer = validateHandZone(g.rightPointer, "handGuide.rightPointer");
+  }
+  if (g.coupledLift !== undefined) {
+    if (typeof g.coupledLift !== "boolean") throw new Error("Invalid handGuide.coupledLift");
+    out.coupledLift = g.coupledLift;
+  }
+  if (!partial && !out.leftRest && !out.rightRest && !out.leftKey && !out.rightKey && !out.rightPointer) {
+    throw new Error("handGuide requires at least one hand zone");
+  }
+  return out;
+}
+
+function validatePropStatesData(value: unknown): PropStateSpec[] {
+  if (!Array.isArray(value) || value.length > 8) {
+    throw new Error("states must be an array of at most 8 PropStateSpec items");
+  }
+  const ids = new Set<string>();
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error("Invalid prop state spec");
+    }
+    const s = item as Record<string, unknown>;
+    const allowed = new Set([
+      "id",
+      "label",
+      "description",
+      "defaultIntensity",
+      "defaultTempo",
+      "handGuide",
+      "petReaction",
+    ]);
+    for (const k of Object.keys(s)) {
+      if (!allowed.has(k)) throw new Error(`Unknown prop state field: ${k}`);
+    }
+    if (typeof s.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s.id) || s.id === "idle") {
+      throw new Error(`Invalid prop state id: ${String(s.id)}`);
+    }
+    if (ids.has(s.id)) throw new Error(`Duplicate prop state id: ${s.id}`);
+    ids.add(s.id);
+    if (typeof s.label !== "string" || !s.label.trim() || s.label.length > 48) {
+      throw new Error(`Invalid prop state label for ${s.id}`);
+    }
+    const out: PropStateSpec = { id: s.id, label: s.label.trim() };
+    if (s.description !== undefined) {
+      if (typeof s.description !== "string" || s.description.length > 160) {
+        throw new Error(`Invalid prop state description for ${s.id}`);
+      }
+      out.description = s.description;
+    }
+    if (s.defaultIntensity !== undefined) {
+      out.defaultIntensity = assertFiniteNum(s.defaultIntensity, 0, 1, `states.${s.id}.defaultIntensity`);
+    }
+    if (s.defaultTempo !== undefined) {
+      out.defaultTempo = assertFiniteNum(s.defaultTempo, 0.25, 3, `states.${s.id}.defaultTempo`);
+    }
+    if (s.handGuide !== undefined) {
+      out.handGuide = validateHandGuideData(s.handGuide, true);
+    }
+    if (s.petReaction !== undefined) {
+      if (!s.petReaction || typeof s.petReaction !== "object" || Array.isArray(s.petReaction)) {
+        throw new Error(`Invalid petReaction for ${s.id}`);
+      }
+      const r = s.petReaction as Record<string, unknown>;
+      const rAllowed = new Set([
+        "headPitch",
+        "headSway",
+        "bodyBounce",
+        "rhythmHz",
+        "faceCue",
+        "handDrive",
+        "handPattern",
+      ]);
+      for (const k of Object.keys(r)) {
+        if (!rAllowed.has(k)) throw new Error(`Unknown petReaction field: ${k}`);
+      }
+      out.petReaction = {
+        ...(r.headPitch !== undefined
+          ? { headPitch: assertFiniteNum(r.headPitch, -1, 1, "petReaction.headPitch") }
+          : {}),
+        ...(r.headSway !== undefined
+          ? { headSway: assertFiniteNum(r.headSway, 0, 1, "petReaction.headSway") }
+          : {}),
+        ...(r.bodyBounce !== undefined
+          ? { bodyBounce: assertFiniteNum(r.bodyBounce, 0, 1, "petReaction.bodyBounce") }
+          : {}),
+        ...(r.rhythmHz !== undefined
+          ? { rhythmHz: assertFiniteNum(r.rhythmHz, 0, 8, "petReaction.rhythmHz") }
+          : {}),
+        ...(r.faceCue !== undefined
+          ? (() => {
+              if (typeof r.faceCue !== "string" || !FACE_CUES.has(r.faceCue)) {
+                throw new Error(`Invalid petReaction.faceCue: ${String(r.faceCue)}`);
+              }
+              return { faceCue: r.faceCue as NonNullable<PropStateSpec["petReaction"]>["faceCue"] };
+            })()
+          : {}),
+        ...(r.handDrive !== undefined
+          ? { handDrive: assertFiniteNum(r.handDrive, 0, 1, "petReaction.handDrive") }
+          : {}),
+        ...(r.handPattern !== undefined
+          ? (() => {
+              if (typeof r.handPattern !== "string" || !HAND_PATTERNS.has(r.handPattern)) {
+                throw new Error(`Invalid petReaction.handPattern: ${String(r.handPattern)}`);
+              }
+              return { handPattern: r.handPattern as NonNullable<PropStateSpec["petReaction"]>["handPattern"] };
+            })()
+          : {}),
+      };
+    }
+    return out;
+  });
+}
+
+function validateHitAreaData(value: unknown): AttachmentHitBox {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid hitArea");
+  }
+  const h = value as Record<string, unknown>;
+  const x = h.x !== undefined ? assertFiniteNum(h.x, -3, 3, "hitArea.x") : undefined;
+  const y = h.y !== undefined ? assertFiniteNum(h.y, -3, 3, "hitArea.y") : undefined;
+  if ("radius" in h) {
+    if (Object.keys(h).some((k) => !["x", "y", "radius"].includes(k))) {
+      throw new Error("Invalid hitArea fields");
+    }
+    return {
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+      radius: assertFiniteNum(h.radius, 0.05, 3, "hitArea.radius"),
+    };
+  }
+  if (Object.keys(h).some((k) => !["x", "y", "width", "height"].includes(k))) {
+    throw new Error("Invalid hitArea fields");
+  }
+  return {
+    ...(x !== undefined ? { x } : {}),
+    ...(y !== undefined ? { y } : {}),
+    width: assertFiniteNum(h.width, 0.05, 4, "hitArea.width"),
+    height: assertFiniteNum(h.height, 0.05, 4, "hitArea.height"),
+  };
+}
+
+function assertSafeAttachmentColor(v: unknown, label: string) {
+  if (v === undefined) return;
+  if (typeof v !== "string" || (!SEMANTIC_COLORS.has(v) && !COLOR_HEX_RE.test(v))) {
+    throw new Error(`Invalid ${label}: ${String(v)}`);
+  }
+}
+
+/**
+ * Strictly validate a pure-JSON DeclarativeAttachmentData object (accessory or interactive prop).
+ * Rejects functions, unsafe keys, unbounded coordinates, invalid colors, and malformed scene channels.
+ */
+export function validateDeclarativeAttachment(value: unknown): DeclarativeAttachmentData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid declarative attachment");
+  }
+  const d = value as Record<string, unknown>;
+  const allowedTop = new Set([
+    "version",
+    "id",
+    "name",
+    "mount",
+    "slot",
+    "parameters",
+    "scaleParameter",
+    "liftParameter",
+    "space",
+    "handGuide",
+    "states",
+    "hitArea",
+    "scene",
+  ]);
+  for (const k of Object.keys(d)) {
+    if (!allowedTop.has(k)) throw new Error(`Unknown attachment field: ${k}`);
+  }
+  if (d.version !== 1) throw new Error("Declarative attachment requires version: 1");
+  if (typeof d.id !== "string" || !DECLARATIVE_ID_RE.test(d.id)) {
+    throw new Error(`Invalid attachment id: ${String(d.id)}`);
+  }
+  if (d.name !== undefined && (typeof d.name !== "string" || !d.name.trim() || d.name.length > 64)) {
+    throw new Error("Invalid attachment name");
+  }
+  if (typeof d.mount !== "string" || !DECLARATIVE_MOUNT_RE.test(d.mount)) {
+    throw new Error(`Invalid attachment mount: ${String(d.mount)}`);
+  }
+  if (typeof d.slot !== "string" || !DECLARATIVE_SLOT_RE.test(d.slot)) {
+    throw new Error(`Invalid attachment slot: ${String(d.slot)}`);
+  }
+  if (d.space !== undefined && d.space !== "projected" && d.space !== "flat") {
+    throw new Error("Invalid attachment space");
+  }
+
+  let parameters: DeclarativeAttachmentData["parameters"];
+  if (d.parameters !== undefined) {
+    if (!d.parameters || typeof d.parameters !== "object" || Array.isArray(d.parameters)) {
+      throw new Error("Invalid attachment parameters");
+    }
+    const entries = Object.entries(d.parameters as Record<string, unknown>);
+    if (entries.length > 8) throw new Error("At most 8 attachment parameters");
+    parameters = {};
+    for (const [pk, pv] of entries) {
+      if (!/^[a-zA-Z][\w-]{0,31}$/.test(pk) || !pv || typeof pv !== "object" || Array.isArray(pv)) {
+        throw new Error(`Invalid attachment parameter: ${pk}`);
+      }
+      const rule = pv as Record<string, unknown>;
+      const min = assertFiniteNum(rule.min, -100, 100, `parameters.${pk}.min`);
+      const max = assertFiniteNum(rule.max, min, 100, `parameters.${pk}.max`);
+      const def = assertFiniteNum(rule.default, min, max, `parameters.${pk}.default`);
+      parameters[pk] = { min, max, default: def };
+    }
+  }
+  if (d.scaleParameter !== undefined) {
+    if (typeof d.scaleParameter !== "string" || !parameters?.[d.scaleParameter]) {
+      throw new Error("Unknown scene scale parameter");
+    }
+  }
+  if (d.liftParameter !== undefined) {
+    if (typeof d.liftParameter !== "string" || !parameters?.[d.liftParameter]) {
+      throw new Error("Unknown scene lift parameter");
+    }
+  }
+
+  if (typeof d.scene === "function") {
+    throw new Error("Declarative attachment scene must be pure JSON, not a function");
+  }
+  if (!d.scene || typeof d.scene !== "object" || Array.isArray(d.scene)) {
+    throw new Error("Invalid attachment scene");
+  }
+  const scene = d.scene as AttachmentScene & Record<string, unknown>;
+  if (scene.version !== 1 || !Array.isArray(scene.nodes) || scene.nodes.length === 0 || scene.nodes.length > 48) {
+    throw new Error("Declarative attachment scene requires version: 1 and 1–48 nodes");
+  }
+  for (const k of Object.keys(scene)) {
+    if (!["version", "nodes", "variables", "channels"].includes(k)) {
+      throw new Error(`Unknown scene field: ${k}`);
+    }
+  }
+  const nodeIds = new Set<string>();
+  for (const node of scene.nodes) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) {
+      throw new Error("Invalid scene node");
+    }
+    if (typeof node.id !== "string" || !/^[a-zA-Z0-9_-]{1,48}$/.test(node.id) || nodeIds.has(node.id)) {
+      throw new Error(`Invalid or duplicate node id: ${String((node as { id?: unknown }).id)}`);
+    }
+    nodeIds.add(node.id);
+    if (!("kind" in node && node.kind === "mesh")) {
+      const n = node as AttachmentNode;
+      if (!n.attrs || typeof n.attrs !== "object") throw new Error(`Missing attrs on node ${n.id}`);
+      assertSafeAttachmentColor(n.attrs.fill, `nodes.${n.id}.attrs.fill`);
+      assertSafeAttachmentColor(n.attrs.stroke, `nodes.${n.id}.attrs.stroke`);
+      if (n.attrs.opacity !== undefined) {
+        assertFiniteNum(n.attrs.opacity, 0, 1, `nodes.${n.id}.attrs.opacity`);
+      }
+      if (n.attrs["stroke-width"] !== undefined) {
+        assertFiniteNum(n.attrs["stroke-width"], 0, 1.2, `nodes.${n.id}.attrs.stroke-width`);
+      }
+    }
+  }
+  validateSceneChannels(scene);
+
+  return structuredClone({
+    version: 1,
+    id: d.id,
+    ...(d.name !== undefined ? { name: (d.name as string).trim() } : {}),
+    mount: d.mount,
+    slot: d.slot,
+    ...(parameters ? { parameters } : {}),
+    ...(d.scaleParameter !== undefined ? { scaleParameter: d.scaleParameter as string } : {}),
+    ...(d.liftParameter !== undefined ? { liftParameter: d.liftParameter as string } : {}),
+    ...(d.space !== undefined ? { space: d.space as "projected" | "flat" } : {}),
+    ...(d.handGuide !== undefined ? { handGuide: validateHandGuideData(d.handGuide) } : {}),
+    ...(d.states !== undefined ? { states: validatePropStatesData(d.states) } : {}),
+    ...(d.hitArea !== undefined ? { hitArea: validateHitAreaData(d.hitArea) } : {}),
+    scene,
+  });
+}
+
+/**
+ * Compile and dry-run validate a pure-JSON DeclarativeAttachmentData into a live Attachment.
+ * Guarantees zero executable code and fails fast before registration if geometry or channels are invalid.
+ */
+export function defineDeclarativeAttachment(value: unknown): Attachment {
+  const data = validateDeclarativeAttachment(value);
+  const att = defineAttachment(data);
+  // Dry-run sample on a neutral volume/surface mount frame (with L/R members for paired mounts)
+  // so malformed SVG paths, bad channel paths, or non-finite geometry fail atomically at load time!
+  const unitMount = (cx: number, cy: number): import("./attachments.js").MountFrame => ({
+    kind: "frame",
+    version: 1,
+    matrix: [100, 0, 0, 100, cx, cy],
+    visibility: 1,
+    surface: [0, 0],
+    volume: {
+      origin: { x: cx, y: cy },
+      originDepth: 1,
+      scale: 100,
+      right: [1, 0, 0],
+      down: [0, 1, 0],
+      forward: [0, 0, 1],
+    },
+  });
+  const mockFrame: import("./attachments.js").MountFrame = {
+    ...unitMount(0, 0),
+    members: {
+      left: unitMount(-40, 0),
+      right: unitMount(40, 0),
+    },
+  };
+  const defaults = Object.fromEntries(
+    Object.entries(data.parameters ?? {}).map(([k, r]) => [k, r.default]),
+  );
+  const dryCtx = createMountContext(mockFrame, 0.25, undefined, undefined, undefined, undefined, undefined, {
+    state: data.states?.[0]?.id ?? "idle",
+    blend: 1,
+    intensity: data.states?.[0] ? (data.states[0].defaultIntensity ?? 1) : 0,
+    tempo: data.states?.[0]?.defaultTempo ?? 1,
+    phase: 0.5,
+    elapsed: 0.25,
+    active: Boolean(data.states?.length),
+  });
+  const shapes = att.sample(dryCtx, defaults);
+  if (!Array.isArray(shapes) || shapes.length === 0) {
+    throw new Error(`Declarative attachment produced no shapes: ${data.id}`);
+  }
+  return att;
 }

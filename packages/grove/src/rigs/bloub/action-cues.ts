@@ -130,6 +130,7 @@ export function renderActionCue(
   bodyWidth = 1,
   bodyHeight = 1,
   mounts?: MountFrames,
+  lookX = 0,
 ): Shape[] {
   if (!hasActionCue(stateId)) return [];
   const d = Math.max(0.1, duration);
@@ -519,20 +520,25 @@ export function renderActionCue(
       };
       const bob1 = Math.sin(angle) * 5;
       const bob2 = Math.sin(angle - 1.5) * 4.5;
+      const leanLeft = lookX < -0.04;
+      const ax = leanLeft ? rim.lx : rim.rx;
+      const ay = leanLeft ? rim.ly : rim.ry;
+      const anx = leanLeft ? -Math.abs(rim.nx) : rim.nx;
+      const dir = leanLeft ? -1 : 1;
       return [
         ...heart(
           "cue-heart-1",
-          clamp(rim.rx + rim.nx * 9, -126, 126),
-          clamp(rim.ry + rim.ny * 9 - bob1, -126, 118),
+          clamp(ax + anx * 9, -126, 126),
+          clamp(ay + rim.ny * 9 - bob1, -126, 118),
           1.12,
-          0.14,
+          0.14 * dir,
         ),
         ...heart(
           "cue-heart-2",
-          clamp(rim.rx + rim.nx * 28 + 10, -132, 134),
-          clamp(rim.ry + rim.ny * 28 - 8 - bob2, -136, 118),
+          clamp(ax + anx * 28 + 10 * dir, -132, 134),
+          clamp(ay + rim.ny * 28 - 8 - bob2, -136, 118),
           0.74,
-          -0.16,
+          -0.16 * dir,
         ),
       ];
     }

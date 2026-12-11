@@ -45,6 +45,7 @@ export type ExpressionId =
 export interface BotExpression {
   eyeCatalog?: [EyeCfg,EyeCfg][]
   character?: string
+  socket?: boolean
   id: ExpressionId
   gaze: HeadGaze
   split: number

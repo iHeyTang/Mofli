@@ -121,6 +121,9 @@ test('accessory library groups monochrome mounts, replaces variants, applies pre
  await expect(page.locator('[data-expression="-1"]')).toHaveAttribute('aria-pressed', 'true');
  await page.click('#shuffle-character');
  await expect(page.locator('[data-expression="-1"]')).toHaveAttribute('aria-pressed', 'true');
+ await page.locator('[data-preset="cloud-boba"]').click();
+ await expect(page.locator('#status')).toContainText('云朵奶茶');
+ await expect(page.locator('[data-prop-state="shake"]')).toBeVisible();
  await page.locator('[data-preset="dapper-cat"]').click();
  await expect(page.locator('#status')).toContainText('绅士猫');
  const afterWorkshop = (await page.locator('.workshop').boundingBox())!;
@@ -128,10 +131,10 @@ test('accessory library groups monochrome mounts, replaces variants, applies pre
  expect(Math.abs(afterWorkshop.height - beforeWorkshop.height)).toBeLessThan(0.5);
  expect(Math.abs(afterStage.height - beforeStage.height)).toBeLessThan(0.5);
  await page.getByRole('button',{name:'饰品',exact:true}).click();
- await expect(page.locator('.attachment-item')).toHaveCount(64);
+ await expect(page.locator('.attachment-item')).toHaveCount(67);
  await expect(page.locator('.attachment-group')).toHaveCount(10);
  await expect(page.getByRole('region',{name:'身体花纹',exact:true}).locator('.attachment-item')).toHaveCount(5);
- await expect(page.getByRole('region',{name:'互动道具',exact:true}).locator('.attachment-item')).toHaveCount(11);
+ await expect(page.getByRole('region',{name:'互动道具',exact:true}).locator('.attachment-item')).toHaveCount(13);
  await expect(page.locator('.attachment-item input:checked')).toHaveCount(4);
  await expect(page.getByRole('region',{name:'耳饰',exact:true}).locator('.attachment-item')).toHaveCount(8);
  await expect(page.getByRole('region',{name:'眼部',exact:true}).locator('.attachment-item')).toHaveCount(7);
@@ -178,7 +181,7 @@ test('Grove starts Studio as a source resource project', async ({ page }) => {
     await expect(page.locator('#avatar svg')).toHaveCount(1);
     await expect(page.locator(".workspace")).toHaveAccessibleName("Mallow 宠物预览");
     await page.getByRole('button', { name: '饰品', exact: true }).click();
-    await expect(page.locator('.attachment-item')).toHaveCount(64);
+    await expect(page.locator('.attachment-item')).toHaveCount(67);
     await page.getByRole('link', { name: '项目与导出' }).click();
     await expect(page.locator('#save-project')).toBeVisible();
     expect(errors).toEqual([]);
@@ -448,5 +451,96 @@ for (const viewport of [{width:390,height:844},{width:360,height:667},{width:768
   // Reset accessory back to follow-body color
   await bowColors.getByRole("button", { name: "随主体" }).click();
   await expect(bowColors.getByRole("button", { name: "随主体" })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+ });
+
+ test("unified character library filters, AI CreatureBundle paste import with inline pure-JSON accessory, and Project AI protocol tools work end-to-end", async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("http://127.0.0.1:14517/");
+
+  // Unified library category filters switch cleanly
+  const filterBar = page.getByRole("group", { name: "形象分类" });
+  await filterBar.getByRole("button", { name: "素体", exact: true }).click();
+  await expect(page.locator(".preset-list .preset-tile")).toHaveCount(4);
+  await filterBar.getByRole("button", { name: "创意造型", exact: true }).click();
+  await expect(page.locator(".preset-list .preset-tile")).toHaveCount(6);
+  await filterBar.getByRole("button", { name: "全部", exact: true }).click();
+  await expect(page.locator(".preset-list .preset-tile")).toHaveCount(28);
+
+  // Paste an AI-authored CreatureBundle with a brand-new pear silhouette, 3D caramel marking, and inline pure-JSON crown berry
+  const aiBundle = {
+    version: 1,
+    attachments: [
+      {
+        version: 1,
+        id: "ai-pudding-berry",
+        name: "Caramel Cherry",
+        mount: "head.crown",
+        slot: "head.overlay",
+        scene: {
+          version: 1,
+          nodes: [
+            {
+              id: "cherry",
+              geometry: { kind: "ellipse", cx: 0, cy: -0.14, rx: 0.14, ry: 0.14, z: 0.08 },
+              attrs: { fill: "#e11d48", stroke: "ink", "stroke-width": 0.036 },
+            },
+          ],
+        },
+      },
+    ],
+    config: {
+      version: 1,
+      skin: {
+        version: 1,
+        id: "ai-caramel-pudding",
+        name: "焦糖布丁",
+        rig: "bloub-reference",
+        colors: { body: "#f5c26b", paper: "#2b1d12" },
+        variants: { material: "clay", hands: "paws" },
+        design: {
+          version: 1,
+          motion: "mellow",
+          shapeSpec: { base: "pear", flatBottom: 0.24 },
+        },
+      },
+      rigConfig: { shape: -1, customFace: 1, faceRoll: 0 },
+      pose: { state: 0 },
+      attachments: [{ id: "ai-pudding-berry", type: "ai-pudding-berry", version: 1 }],
+    },
+  };
+
+  await page.click("#open-ai-import");
+  await page.fill("#open-ai-import-textarea", "```json\n" + JSON.stringify(aiBundle) + "\n```");
+  await page.click("#open-ai-import-submit");
+  await expect(page.locator(".workspace")).toHaveAccessibleName("焦糖布丁 宠物预览");
+  await expect(page.locator("#status")).toContainText("自定义零件");
+  await expect(page.locator("#shape-select")).toContainText("自定义轮廓");
+
+  // The inline pure-JSON accessory appears dynamically in the accessories library & is checked
+  await page.getByRole("button", { name: "饰品", exact: true }).click();
+  await expect(page.locator("#wear-ai-pudding-berry")).toBeChecked();
+
+  // Project page exposes AI authoring prompt, JSON schema, and self-contained CreatureBundle export
+  await page.getByRole("link", { name: "项目与导出" }).click();
+  await page.click("#copy-ai-prompt");
+  const promptText = await page.evaluate(() => navigator.clipboard.readText());
+  expect(promptText).toContain("MofliCreatureBundle");
+  expect(promptText).toContain("ai-pudding-berry");
+
+  await page.click("#copy-ai-schema");
+  const schemaText = await page.evaluate(() => navigator.clipboard.readText());
+  expect(JSON.parse(schemaText).title).toBe("MofliCreatureBundle");
+
+  const [bundleDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("#save-bundle"),
+  ]);
+  expect(bundleDownload.suggestedFilename()).toBe("ai-caramel-pudding.bundle.json");
+  const exportedBundle = JSON.parse(readFileSync((await bundleDownload.path())!, "utf8"));
+  expect(exportedBundle.attachments).toHaveLength(1);
+  expect(exportedBundle.attachments[0].id).toBe("ai-pudding-berry");
   expect(errors).toEqual([]);
  });

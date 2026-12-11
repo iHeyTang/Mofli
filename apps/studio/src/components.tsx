@@ -14,6 +14,7 @@ import {
   headMounts,
   resolveHandGuide,
   type Attachment,
+  type CueSignal,
   type MountDynamicsMap,
   type Rig,
   type Skin,
@@ -61,6 +62,7 @@ export function Thumbnail({
   config = {},
   pose = {},
   intent,
+  cue,
   time = 1,
   attachment,
   attachmentColor,
@@ -72,6 +74,7 @@ export function Thumbnail({
   config?: RigConfig;
   pose?: RigPose;
   intent?: SemanticIntent;
+  cue?: CueSignal;
   time?: number;
   attachment?: Attachment;
   attachmentColor?: string;
@@ -84,6 +87,9 @@ export function Thumbnail({
     config,
     pose,
     intent,
+    cue?.kind,
+    cue?.text,
+    cue?.color,
     time,
     attachment?.id,
     attachmentColor,
@@ -100,8 +106,9 @@ export function Thumbnail({
       pose: filtered,
     });
     if (intent) engine.react(intent, 0);
+    if (cue) engine.emitCue({ ...cue, duration: 1.0 }, 0);
     if (attachments?.length) engine.setHandGuide(resolveHandGuide(attachments));
-    const frame = engine.sample(time, !intent);
+    const frame = engine.sample(time, !intent && !cue);
     const isSurfaceDecal = attachment?.slot === "body.surface";
     // Catalog thumbnails use a clean upright head basis so every icon sits level regardless of skin tilt.
     if (accessoryOnly && !isSurfaceDecal && attachment && frame.mounts?.[attachment.mount]) {
@@ -269,8 +276,17 @@ export function PetStage() {
       last = 0,
       lastEngine = model.engine,
       lastDynamics: MountDynamicsMap = {},
-      pointer: { id: number; x: number; y: number; moved: boolean } | null =
-        null;
+      pointer: {
+        id: number;
+        x: number;
+        y: number;
+        lastX: number;
+        lastY: number;
+        lastAt: number;
+        vx: number;
+        vy: number;
+        moved: boolean;
+      } | null = null;
     const springs = new SecondaryMotionSolver();
     const petting = new PettingDetector();
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -288,14 +304,7 @@ export function PetStage() {
       if (dt > 0 || reduced) {
         lastDynamics = springs.step(base, dt, reduced);
       }
-      renderer.render(
-        composeAttachments(
-          base,
-          model.attachmentInstances(),
-          model.time,
-          lastDynamics,
-        ),
-      );
+      renderer.render(model.composeFrame(base, lastDynamics));
     };
     const tick = (now: number) => {
       const dt =
@@ -336,7 +345,21 @@ export function PetStage() {
         if (pointer) {
           if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 5)
             pointer.moved = true;
-          if (pointer.moved)
+          if (pointer.moved) {
+            const nowSec = performance.now() / 1000;
+            const dtSec = Math.max(0.008, nowSec - pointer.lastAt);
+            const scaleRef = Math.max(120, Math.min(r.width, r.height));
+            pointer.vx = Math.max(
+              -3.5,
+              Math.min(3.5, ((e.clientX - pointer.lastX) / scaleRef / dtSec) * 0.45),
+            );
+            pointer.vy = Math.max(
+              -3.5,
+              Math.min(3.5, ((e.clientY - pointer.lastY) / scaleRef / dtSec) * 0.45),
+            );
+            pointer.lastX = e.clientX;
+            pointer.lastY = e.clientY;
+            pointer.lastAt = nowSec;
             model.engine.handle(
               {
                 type: "drag",
@@ -347,6 +370,15 @@ export function PetStage() {
               },
               model.time,
             );
+            model.engine.feedMotion({ vx: pointer.vx, vy: pointer.vy }, model.time);
+            if (!media.matches) {
+              springs.impulse(
+                -pointer.vx * 0.35,
+                -pointer.vy * 0.35,
+                -pointer.vx * 0.25,
+              );
+            }
+          }
         }
         const hit = renderer.hitTest(e.clientX, e.clientY);
         const stroke = petting.feed(
@@ -377,27 +409,67 @@ export function PetStage() {
         if (e.button !== 0 || pointer) return;
         e.preventDefault();
         svg.focus({ preventScroll: true });
-        pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-        surface.setPointerCapture(e.pointerId);
+        pointer = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          lastAt: performance.now() / 1000,
+          vx: 0,
+          vy: 0,
+          moved: false,
+        };
+        try {
+          surface.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic pointer ids
+        }
       },
       { signal },
     );
     const release = (e: PointerEvent) => {
       if (!pointer || e.pointerId !== pointer.id) return;
       if (e.type === "pointerup" && !pointer.moved) {
+        const attHit = renderer.hitTestAttachment(e.clientX, e.clientY);
         const hit = renderer.hitTest(e.clientX, e.clientY);
-        model.engine.handle(
+        if (attHit?.mount === "character.prop") {
+          const firstAction = model.activePropSpec?.actions[0];
+          if (firstAction) model.triggerPropAction(firstAction.id);
+          if (!media.matches) {
+            springs.impulse(
+              attHit.point.x * -1.2,
+              1.9,
+              attHit.point.x * 0.8,
+              attHit.mount,
+            );
+          }
+        }
+        if (!attHit || hit.region !== "outside") {
+          model.engine.handle(
+            {
+              type: "tap",
+              hit,
+              at: performance.now() / 1000,
+              choice: Math.random(),
+            },
+            model.time,
+          );
+          if (!media.matches) {
+            springs.impulse((hit?.point.x ?? 0) * -1.4, 2.4, (hit?.point.x ?? 0) * 0.9);
+          }
+        }
+      }
+      if (pointer.moved && Math.hypot(pointer.vx, pointer.vy) > 0.55) {
+        model.engine.impulse(
           {
-            type: "tap",
-            hit,
-            at: performance.now() / 1000,
-            choice: Math.random(),
+            x: pointer.vx * 0.42,
+            y: pointer.vy * 0.42,
+            spin: pointer.vx * 0.32,
+            squash: 0.45,
           },
           model.time,
         );
-        if (!media.matches) {
-          springs.impulse((hit?.point.x ?? 0) * -1.4, 2.4, (hit?.point.x ?? 0) * 0.9);
-        }
       }
       model.engine.handle({ type: "drag", value: { x: 0, y: 0 } }, model.time);
       pointer = null;

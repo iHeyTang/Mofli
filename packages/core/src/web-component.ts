@@ -3,14 +3,27 @@ import {
   type AgentState,
 } from "./agent.js";
 import type { AudioSource } from "./audio.js";
-import { createPet, type PetController } from "./browser.js";
-import type { PetRegistry } from "./pet-config.js";
+import {
+  createPet,
+  type AttachmentSpecInput,
+  type PetController,
+} from "./browser.js";
+import type { AttachmentRef, PetRegistry } from "./pet-config.js";
 import {
   SEMANTIC_INTENTS,
   type Activity,
+  type BodyContactSignal,
+  type BodyMotionSignal,
+  type CueSignal,
   type Mood,
+  type PetSequence,
+  type PhysicsImpulse,
+  type PropStateSignal,
+  type PropStateSpec,
   type Rig,
   type SemanticIntent,
+  type SurfaceMark,
+  type WardrobeTransitionOptions,
 } from "./index.js";
 
 const ELEMENT_CSS = `
@@ -60,6 +73,38 @@ export interface MofliPetElement extends HTMLElement {
   readonly controller: PetController | null;
   react(intent: SemanticIntent, duration?: number): void;
   setAgentState(state: AgentState, message?: string): void;
+  setPropState(stateOrSignal: string | PropStateSignal | null | undefined): void;
+  clearPropState(): void;
+  getPropStates(): PropStateSpec[];
+  setAttachments(
+    items: readonly AttachmentSpecInput[],
+    transition?: WardrobeTransitionOptions,
+  ): void;
+  wear(item: AttachmentSpecInput, transition?: WardrobeTransitionOptions): void;
+  unwear(idOrMount: string, transition?: WardrobeTransitionOptions): void;
+  clearAttachments(transition?: WardrobeTransitionOptions): void;
+  getAttachments(): AttachmentRef[];
+  impulse(signal: PhysicsImpulse): void;
+  feedMotion(signal: BodyMotionSignal): void;
+  setContact(contact: BodyContactSignal | null): void;
+  setContacts(contacts: readonly BodyContactSignal[]): void;
+  clearContact(): void;
+  emitCue(signal: CueSignal): void;
+  playSequence(sequence: PetSequence): boolean;
+  stopSequence(): void;
+  addMarking(mark: SurfaceMark): void;
+  removeMarking(id: string): void;
+  clearMarkings(): void;
+  lookAtClientPoint(
+    clientX: number,
+    clientY: number,
+    options?: { attention?: number; radius?: number },
+  ): void;
+  clearLookTarget(): void;
+  getMountClientPoint(
+    mountId: string,
+    member?: string,
+  ): { x: number; y: number; scale: number; visibility: number } | null;
   say(text: string, options?: { ttl?: number }): void;
   clearBubble(): void;
   connectAudio(source: AudioSource, audioContext?: AudioContext): Promise<void>;
@@ -82,6 +127,7 @@ export function defineMofliElement(
     static get observedAttributes() {
       return [
         "agent-state",
+        "prop-state",
         "intent",
         "activity",
         "mood",
@@ -195,6 +241,19 @@ export function defineMofliElement(
       const reducedMotion =
         reducedAttr !== null && reducedAttr !== "false" ? true : undefined;
 
+      const callbacks = {
+        onPet: (intensity: number) =>
+          this.dispatchEvent(
+            new CustomEvent("mofli-pet", { detail: { intensity } }),
+          ),
+        onTap: () => this.dispatchEvent(new CustomEvent("mofli-tap")),
+        onAttachmentTap: (detail: unknown) =>
+          this.dispatchEvent(new CustomEvent("mofli-attachment-tap", { detail })),
+        onPropTap: (detail: unknown) =>
+          this.dispatchEvent(new CustomEvent("mofli-prop-tap", { detail })),
+        onSay: (text: string, opts?: { ttl?: number }) => this.say(text, opts),
+      };
+
       if (this._registry && this._config !== undefined) {
         this._pet = createPet({
           container: this._stage,
@@ -202,11 +261,7 @@ export function defineMofliElement(
           config: this._config,
           reducedMotion,
           idleDozeAfter,
-          onPet: (intensity) =>
-            this.dispatchEvent(
-              new CustomEvent("mofli-pet", { detail: { intensity } }),
-            ),
-          onTap: () => this.dispatchEvent(new CustomEvent("mofli-tap")),
+          ...callbacks,
         });
       } else if (this._rig && this._skin !== undefined) {
         this._pet = createPet({
@@ -215,11 +270,7 @@ export function defineMofliElement(
           skin: this._skin,
           reducedMotion,
           idleDozeAfter,
-          onPet: (intensity) =>
-            this.dispatchEvent(
-              new CustomEvent("mofli-pet", { detail: { intensity } }),
-            ),
-          onTap: () => this.dispatchEvent(new CustomEvent("mofli-tap")),
+          ...callbacks,
         });
       }
       this.syncAttributes();
@@ -254,10 +305,110 @@ export function defineMofliElement(
       if (agentState && AGENT_STATES.includes(agentState)) {
         this._pet.setAgentState(agentState);
       }
+      const propState = this.getAttribute("prop-state");
+      if (propState !== null) {
+        const trimmed = propState.trim();
+        this._pet.setPropState(trimmed || "idle");
+      }
     }
 
     react(intent: SemanticIntent, duration?: number) {
       this._pet?.react(intent, duration);
+    }
+
+    setPropState(stateOrSignal: string | PropStateSignal | null | undefined) {
+      this._pet?.setPropState(stateOrSignal);
+    }
+
+    clearPropState() {
+      this._pet?.clearPropState();
+    }
+
+    getPropStates(): PropStateSpec[] {
+      return this._pet?.getPropStates() ?? [];
+    }
+
+    setAttachments(
+      items: readonly AttachmentSpecInput[],
+      transition?: WardrobeTransitionOptions,
+    ) {
+      this._pet?.setAttachments(items, transition);
+    }
+
+    wear(item: AttachmentSpecInput, transition?: WardrobeTransitionOptions) {
+      this._pet?.wear(item, transition);
+    }
+
+    unwear(idOrMount: string, transition?: WardrobeTransitionOptions) {
+      this._pet?.unwear(idOrMount, transition);
+    }
+
+    clearAttachments(transition?: WardrobeTransitionOptions) {
+      this._pet?.clearAttachments(transition);
+    }
+
+    getAttachments(): AttachmentRef[] {
+      return this._pet?.getAttachments() ?? [];
+    }
+
+    impulse(signal: PhysicsImpulse) {
+      this._pet?.impulse(signal);
+    }
+
+    feedMotion(signal: BodyMotionSignal) {
+      this._pet?.feedMotion(signal);
+    }
+
+    setContact(contact: BodyContactSignal | null) {
+      this._pet?.setContact(contact);
+    }
+
+    setContacts(contacts: readonly BodyContactSignal[]) {
+      this._pet?.setContacts(contacts);
+    }
+
+    clearContact() {
+      this._pet?.clearContact();
+    }
+
+    emitCue(signal: CueSignal) {
+      this._pet?.emitCue(signal);
+    }
+
+    playSequence(sequence: PetSequence): boolean {
+      return this._pet?.playSequence(sequence) ?? false;
+    }
+
+    stopSequence() {
+      this._pet?.stopSequence();
+    }
+
+    addMarking(mark: SurfaceMark) {
+      this._pet?.addMarking(mark);
+    }
+
+    removeMarking(id: string) {
+      this._pet?.removeMarking(id);
+    }
+
+    clearMarkings() {
+      this._pet?.clearMarkings();
+    }
+
+    lookAtClientPoint(
+      clientX: number,
+      clientY: number,
+      options?: { attention?: number; radius?: number },
+    ) {
+      this._pet?.lookAtClientPoint(clientX, clientY, options);
+    }
+
+    clearLookTarget() {
+      this._pet?.clearLookTarget();
+    }
+
+    getMountClientPoint(mountId: string, member?: string) {
+      return this._pet?.getMountClientPoint(mountId, member) ?? null;
     }
 
     setAgentState(state: AgentState, message?: string) {

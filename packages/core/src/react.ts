@@ -1,12 +1,19 @@
 import type { AgentState } from "./agent.js";
-import { createPet, type PetController } from "./browser.js";
+import {
+  createPet,
+  type AttachmentSpecInput,
+  type AttachmentTapEvent,
+  type PetController,
+} from "./browser.js";
 import type { PetRegistry } from "./pet-config.js";
 import type {
   Activity,
   EngineOptions,
   Mood,
+  PropStateSignal,
   Rig,
   SemanticIntent,
+  WardrobeTransitionOptions,
 } from "./index.js";
 
 /**
@@ -27,6 +34,7 @@ export type MofliPetProps = {
   className?: string;
   style?: Record<string, string | number>;
   agentState?: AgentState;
+  propState?: string | PropStateSignal | null;
   intent?: SemanticIntent;
   activity?: Activity;
   mood?: Mood;
@@ -36,8 +44,13 @@ export type MofliPetProps = {
   idleDozeAfter?: number;
   rigConfig?: EngineOptions["rigConfig"];
   pose?: EngineOptions["pose"];
+  /** Optional runtime attachment list diffed smoothly via setAttachments without remounting. */
+  attachments?: readonly AttachmentSpecInput[];
+  attachmentTransition?: WardrobeTransitionOptions;
   onPet?: (intensity: number) => void;
   onTap?: () => void;
+  onPropTap?: (event: AttachmentTapEvent) => void;
+  onAttachmentTap?: (event: AttachmentTapEvent) => void;
   onReady?: (controller: PetController) => void;
 } & (
   | { rig: Rig; skin: unknown; registry?: never; config?: never }
@@ -74,6 +87,8 @@ export function createReactPet(React: ReactLike) {
             idleDozeAfter: props.idleDozeAfter,
             onPet: props.onPet,
             onTap: props.onTap,
+            onPropTap: props.onPropTap,
+            onAttachmentTap: props.onAttachmentTap,
           })
         : createPet({
             container,
@@ -86,6 +101,8 @@ export function createReactPet(React: ReactLike) {
             idleDozeAfter: props.idleDozeAfter,
             onPet: props.onPet,
             onTap: props.onTap,
+            onPropTap: props.onPropTap,
+            onAttachmentTap: props.onAttachmentTap,
           });
       petRef.current = pet;
       props.onReady?.(pet);
@@ -118,6 +135,34 @@ export function createReactPet(React: ReactLike) {
         petRef.current.setAgentState(props.agentState);
       }
     }, [props.agentState]);
+
+    const propStateKey =
+      props.propState && typeof props.propState === "object"
+        ? JSON.stringify(props.propState)
+        : (props.propState ?? "");
+    React.useEffect(() => {
+      if (petRef.current && props.propState !== undefined) {
+        petRef.current.setPropState(props.propState);
+      }
+    }, [propStateKey]);
+
+    const attachmentsKey =
+      props.attachments !== undefined
+        ? JSON.stringify(
+            props.attachments.map((item) =>
+              typeof item === "string"
+                ? item
+                : "attachment" in item
+                  ? { id: item.id, type: item.attachment.id, color: item.color, parameters: item.parameters }
+                  : item,
+            ),
+          )
+        : "";
+    React.useEffect(() => {
+      if (petRef.current && props.attachments !== undefined) {
+        petRef.current.setAttachments(props.attachments, props.attachmentTransition);
+      }
+    }, [attachmentsKey]);
 
     React.useEffect(() => {
       if (petRef.current && props.paused !== undefined) {

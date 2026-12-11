@@ -32,7 +32,25 @@ Grove 的 2D 头部骨架（Bloub）使用受约束的头部模型。表情、�
 
 骨架逐帧输出位置、朝向、尺度和可见性。Core 将饰品的局部场景投影到挂载空间；饰品无需复制视角或身体形变算法。体积饰品可使用受支持的网格定义；同一 mesh 内按深度排序。
 
-该模型不提供任意相交面的遮挡求解或自动避让。帽子等造型通过自身悬空设计避免穿插，前景平面饰品按声明的层级绘制。详情见 [饰品开发](attachment-authoring.md)。
+该模型不提供任意相交面的遮挡求解或自动避让。帽子等造型通过自身悬空设计避免穿插，前景平面饰品按声明的层级绘制。Grove 的头部骨架按真实 3D 纵深顺序分层：`head.behind`（背后饰品）< `stage.desk`（平铺桌面道具，如键鼠/手绘板/合成器，位于主体与身体饰品下方）< 主体与 `body.surface`（花纹与体表涂鸦）< `head.overlay`（头身佩戴饰品）< `stage.under-hands`（持握或前景立式道具，如相机/吉他/掌机/马克杯/麦克风/木鱼，遮挡主体与饰品）< 前爪 `limbs.front` < `stage.over-hands`（笔记本屏幕盖板、漂浮键帽、闪光、音符与瞬态特效）。详情见 [饰品开发](attachment-authoring.md)。
+
+## 互动道具状态协议
+
+互动道具可通过 `Attachment.states`（`PropStateSpec[]`）声明其支持的语义状态（例如键鼠的 `slow` / `rapid` / `browse`、相机的 `aim` / `burst`）及通用的、与具体道具无关的宠物联动提示（`PropPetReaction`：头部俯仰、晃动幅度、身体弹跳、节拍频率、神态提示、手部运动模式与可选 `HandPoseGuide` 覆写）。
+
+`@mofli/core` 只提供通用协议与纯时间状态机（`PetEngine.getPropStates()` / `setPropState()` / `clearPropState()` / `getPropState()`、`prop.state` 事件以及浏览器/Web Component/React 透传），保证跨速度切换时节拍相位单调连续且无定时器、无业务规则。何时触发哪种状态（如根据 WPM 阈值、当前应用、任务进度）完全由下游宿主决定。Rig 只消费通用的 `ResolvedPropReaction` 通道，不硬编码具体道具 ID；Studio 也只通过公共 SDK 动态发现并展示道具状态。
+
+## 交互扩展协议（动态换装、物理冲击、瞬态特效、剧本与体表涂鸦）
+
+- **动态换装与过渡（`WardrobeController`）**：支持运行时 `setAttachments()` / `wear()` / `unwear()` / `clearAttachments()` 与纯解析进出场动画（`pop` / `drop` / `fade` / `none`），原子校验兼容性并自动同步 `handGuide` 与 `propStates`。
+- **全身物理冲击、惯性与软体接触挤压（`BodyPhysicsTracker`）**：通过闭式阻尼谐振叠加 `impulse({ x, y, spin, squash })` 与外部宿主速度 `feedMotion({ vx, vy })`，并通过 `setContact({ nx, ny, depth })` / `clearContact()` 驱动极坐标轮廓软体挤压凹陷、体积守恒鼓起与松手弹性回弹，在保持纯时间采样确定性的同时与二级挂载弹簧协同运动。
+- **矢量瞬态特效发射器（`CueTracker`）**：`emitCue({ kind, mount?, text?, color?, count? })` 在前景矢量层发射纯 SVG 特效（`sparkle` / `heart` / `star` / `note` / `sweat` / `alert` / `check` / `burst` / `badge`），无 DOM 叠层，自动随导出帧保留。
+- **事件总线、道具热区与时间轴剧本（`SequencePlayer`）**：`Attachment.hitArea` 声明可选局部可点击区域，浏览器运行时通过 `pet.on(...)` 派发 `tap` / `attachment.tap` / `prop.tap` / `pet` / `drag` / `sleep.change` / `prop.state` / `attachments.change` / `sequence.end`；`playSequence(...)` 以纯时间步进编排可中断小剧场。
+- **3D 体表涂鸦（`Skin.markings`）、自主闲暇观望与多宠群体求解（`stepPetGroup` / `stepIdleGlance` / `layoutPetGroup`）**：体表笔触/贴纸投影至骨架球面坐标系并通过 `face-mask` 裁切（同时自动进入 WebGL2 表面材质着色）；`lookAtClientPoint` / `getMountClientPoint` / `setContacts` 与纯数学无 DOM 的 `stepIdleGlance` / `stepPetGroup` / `layoutPetGroup` 支持单宠与多宠闲暇时自主自由张望、两宠视线恰好相交时的对视事件（`eyeContacts`，宿主可触发冒星星等反应）、多侧三明治软体挤压与链式弹性碰撞。
+- **纯 JSON 声明式创造协议（AI 生成友好，零代码执行）**：
+  - **自定义基础轮廓（`BloubContourSpec` / `compileBloubContour`）**：皮肤可通过 `Skin.design.shapeSpec` 声明基础轮廓（`circle` / `squircle` / `oval` / `pear` / `bean` / `cloud` / `onigiri` / `toast` / `ghost` / `star`）、方圆度、锥度、平底、花瓣波浪、镜像高斯特征（耳朵/小角/毛簇）与低频谐波，自动编译为平滑 64 点轮廓并继承全部姿态、物理与材质，且无需手写 19 组表情。
+  - **纯数据饰品与互动道具（`DeclarativeAttachmentData` / `defineDeclarativeAttachment` / `PetRegistry.registerAttachmentData` / `resolveBundle`）**：`SceneValue` 支持绑定运行时只读信号（`prop.energy` / `prop.phase` / `prop.intensity` / `input.typing` / `audio.level` 等）与 `{ propState }` 权重，搭配声明式 `handGuide`、`states` 与 `hitArea`，即可用 100% 纯 JSON 安全定义并动态注册全新的饰品与互动道具（`CreatureBundle` 原子校验、失败不污染注册表）。
+  - **AI Schema 与安全护栏（`MOFLI_JSON_SCHEMAS` / `sanitizeCreatureBundle` / `buildAiAuthoringPrompt`）**：导出标准 JSON Schema Draft 2020-12 供 LLM Structured Output 使用，并提供确定性参数钳制、色值/ID 规整与实时能力清单提示词生成。
 
 ## 验证与安全
 

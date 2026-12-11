@@ -47,6 +47,7 @@ export function Shell() {
           <Link to="/" activeOptions={{ exact: true }}>
             创作
           </Link>
+          <Link to="/playground">互动剧场</Link>
           <Link to="/project">项目与导出</Link>
         </nav>
         <div className="header-actions">

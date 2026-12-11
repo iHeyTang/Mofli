@@ -3,9 +3,27 @@ import {
   type AgentState,
 } from "./agent.js";
 import type { AudioSource } from "./audio.js";
-import { createPet, type PetController } from "./browser.js";
-import type { PetRegistry } from "./pet-config.js";
-import type { EngineOptions, Rig, SemanticIntent } from "./index.js";
+import {
+  createPet,
+  type AttachmentSpecInput,
+  type AttachmentTapEvent,
+  type PetController,
+  type PetEventMap,
+} from "./browser.js";
+import type { AttachmentRef, PetRegistry } from "./pet-config.js";
+import type {
+  BodyContactSignal,
+  BodyMotionSignal,
+  CueSignal,
+  EngineOptions,
+  PetSequence,
+  PhysicsImpulse,
+  PropStateSignal,
+  PropStateSpec,
+  Rig,
+  SemanticIntent,
+  WardrobeTransitionOptions,
+} from "./index.js";
 
 export type FloatingPetOptions = {
   /** Mount container (defaults to document.body). */
@@ -27,6 +45,8 @@ export type FloatingPetOptions = {
   pose?: EngineOptions["pose"];
   onPet?: (intensity: number) => void;
   onTap?: () => void;
+  onPropTap?: (event: AttachmentTapEvent) => void;
+  onAttachmentTap?: (event: AttachmentTapEvent) => void;
 } & (
   | { rig: Rig; skin: unknown; registry?: never; config?: never }
   | { registry: PetRegistry; config: unknown; rig?: never; skin?: never }
@@ -39,6 +59,39 @@ export interface FloatingPetController {
   clearBubble(): void;
   react(intent: SemanticIntent, duration?: number): void;
   setAgentState(state: AgentState, message?: string): void;
+  setPropState(stateOrSignal: string | PropStateSignal | null | undefined): void;
+  clearPropState(): void;
+  getPropStates(): PropStateSpec[];
+  setAttachments(
+    items: readonly AttachmentSpecInput[],
+    transition?: WardrobeTransitionOptions,
+  ): void;
+  wear(item: AttachmentSpecInput, transition?: WardrobeTransitionOptions): void;
+  unwear(idOrMount: string, transition?: WardrobeTransitionOptions): void;
+  clearAttachments(transition?: WardrobeTransitionOptions): void;
+  getAttachments(): AttachmentRef[];
+  impulse(signal: PhysicsImpulse): void;
+  feedMotion(signal: BodyMotionSignal): void;
+  setContact(contact: BodyContactSignal | null): void;
+  setContacts(contacts: readonly BodyContactSignal[]): void;
+  clearContact(): void;
+  emitCue(signal: CueSignal): void;
+  playSequence(sequence: PetSequence): boolean;
+  stopSequence(): void;
+  on<K extends keyof PetEventMap>(
+    event: K,
+    listener: (payload: PetEventMap[K]) => void,
+  ): () => void;
+  lookAtClientPoint(
+    clientX: number,
+    clientY: number,
+    options?: { attention?: number; radius?: number },
+  ): void;
+  clearLookTarget(): void;
+  getMountClientPoint(
+    mountId: string,
+    member?: string,
+  ): { x: number; y: number; scale: number; visibility: number } | null;
   streamText(chunk: string): void;
   finishStream(nextState?: AgentState, options?: { keepBubbleMs?: number }): void;
   connectAudio(source: AudioSource, audioContext?: AudioContext): Promise<void>;
@@ -197,6 +250,9 @@ export function createFloatingPet(
         idleDozeAfter: options.idleDozeAfter,
         onPet: options.onPet,
         onTap: options.onTap,
+        onPropTap: options.onPropTap,
+        onAttachmentTap: options.onAttachmentTap,
+        onSay: (text, opts) => say(text, opts),
       })
     : createPet({
         container: stage,
@@ -208,6 +264,9 @@ export function createFloatingPet(
         idleDozeAfter: options.idleDozeAfter,
         onPet: options.onPet,
         onTap: options.onTap,
+        onPropTap: options.onPropTap,
+        onAttachmentTap: options.onAttachmentTap,
+        onSay: (text, opts) => say(text, opts),
       });
 
   let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -280,10 +339,19 @@ export function createFloatingPet(
     clearBubble,
   });
 
-  // Widget drag support via top drag handle
+  // Widget drag support via top drag handle (with live motion inertia!)
   const abort = new AbortController();
   if (draggable) {
-    let dragging: { id: number; dx: number; dy: number } | null = null;
+    let dragging: {
+      id: number;
+      dx: number;
+      dy: number;
+      lastX: number;
+      lastY: number;
+      lastAt: number;
+      vx: number;
+      vy: number;
+    } | null = null;
     dragPill.addEventListener(
       "pointerdown",
       (e) => {
@@ -294,8 +362,17 @@ export function createFloatingPet(
           id: e.pointerId,
           dx: e.clientX - rect.left,
           dy: e.clientY - rect.top,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          lastAt: performance.now() / 1000,
+          vx: 0,
+          vy: 0,
         };
-        dragPill.setPointerCapture(e.pointerId);
+        try {
+          dragPill.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic or already-released pointer ids
+        }
       },
       { signal: abort.signal },
     );
@@ -303,12 +380,32 @@ export function createFloatingPet(
       "pointermove",
       (e) => {
         if (!dragging || e.pointerId !== dragging.id) return;
+        const nowSec = performance.now() / 1000;
+        const dt = Math.max(0.008, nowSec - dragging.lastAt);
+        const vx = Math.max(-3.5, Math.min(3.5, ((e.clientX - dragging.lastX) / size) / dt * 0.45));
+        const vy = Math.max(-3.5, Math.min(3.5, ((e.clientY - dragging.lastY) / size) / dt * 0.45));
+        dragging.lastX = e.clientX;
+        dragging.lastY = e.clientY;
+        dragging.lastAt = nowSec;
+        dragging.vx = vx;
+        dragging.vy = vy;
         setPosition(e.clientX - dragging.dx, e.clientY - dragging.dy);
+        pet.feedMotion({ vx, vy });
       },
       { signal: abort.signal },
     );
     const stopDrag = (e: PointerEvent) => {
-      if (dragging && e.pointerId === dragging.id) dragging = null;
+      if (dragging && e.pointerId === dragging.id) {
+        if (Math.hypot(dragging.vx, dragging.vy) > 0.7) {
+          pet.impulse({
+            x: dragging.vx * 0.4,
+            y: dragging.vy * 0.4,
+            spin: dragging.vx * 0.35,
+            squash: 0.4,
+          });
+        }
+        dragging = null;
+      }
     };
     dragPill.addEventListener("pointerup", stopDrag, { signal: abort.signal });
     dragPill.addEventListener("pointercancel", stopDrag, { signal: abort.signal });
@@ -321,6 +418,26 @@ export function createFloatingPet(
     clearBubble,
     react: (intent, duration) => pet.react(intent, duration),
     setAgentState: (state, message) => adapter.setState(state, message),
+    setPropState: (stateOrSignal) => pet.setPropState(stateOrSignal),
+    clearPropState: () => pet.clearPropState(),
+    getPropStates: () => pet.getPropStates(),
+    setAttachments: (items, tr) => pet.setAttachments(items, tr),
+    wear: (item, tr) => pet.wear(item, tr),
+    unwear: (target, tr) => pet.unwear(target, tr),
+    clearAttachments: (tr) => pet.clearAttachments(tr),
+    getAttachments: () => pet.getAttachments(),
+    impulse: (sig) => pet.impulse(sig),
+    feedMotion: (sig) => pet.feedMotion(sig),
+    setContact: (contact) => pet.setContact(contact),
+    setContacts: (contacts) => pet.setContacts(contacts),
+    clearContact: () => pet.clearContact(),
+    emitCue: (sig) => pet.emitCue(sig),
+    playSequence: (seq) => pet.playSequence(seq),
+    stopSequence: () => pet.stopSequence(),
+    on: (ev, fn) => pet.on(ev, fn),
+    lookAtClientPoint: (x, y, opts) => pet.lookAtClientPoint(x, y, opts),
+    clearLookTarget: () => pet.clearLookTarget(),
+    getMountClientPoint: (m, mem) => pet.getMountClientPoint(m, mem),
     streamText: (chunk) => adapter.streamText(chunk),
     finishStream: (nextState, opts) => adapter.finishStream(nextState, opts),
     connectAudio: (source, ctx) => pet.connectAudio(source, ctx),

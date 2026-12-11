@@ -272,9 +272,10 @@ export class SecondaryMotionSolver {
     return out;
   }
 
-  /** Apply an instant physical jolt (e.g., on tap, jump, or reaction) to all active mount springs. */
-  impulse(vx: number, vy: number, twist = 0) {
-    for (const s of this.states.values()) {
+  /** Apply an instant physical jolt (e.g., on tap, jump, or reaction) to active mount springs (or one mount). */
+  impulse(vx: number, vy: number, twist = 0, mount?: string) {
+    for (const [key, s] of this.states) {
+      if (mount && key !== mount && !key.startsWith(`${mount}/`)) continue;
       s.swayX.impulse(vx);
       s.swayY.impulse(vy);
       s.twist.impulse(twist);

@@ -18,7 +18,8 @@ test('independent attachments share skins, disappear on symbols, and isolate ins
   const end=engine.sample(3);
   assert.equal(end.mounts['head.crown'].visibility,0);
   assert.equal(end.mounts['head.sides'].visibility,0);
-  assert.equal(composeAttachments(end,[{id:'a',attachment:hat}]).shapes.at(-1).attrs.opacity,0);
+  const symbolHat=composeAttachments(end,[{id:'a',attachment:hat}]).shapes.filter(s=>s.id.startsWith('attachment-a-'));
+  assert.ok(symbolHat.length>0&&symbolHat.every(s=>s.attrs.opacity===0));
   const mixed=blendFrames(frame,end,.5);
   assert.ok(mixed.mounts['head.crown'].visibility>0&&mixed.mounts['head.crown'].visibility<1);
  }

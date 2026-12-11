@@ -1,14 +1,25 @@
 import {
+  MOFLI_JSON_SCHEMAS,
   PetEngine,
   SecondaryMotionSolver,
+  WardrobeController,
+  buildAiAuthoringPrompt,
   composeAttachments,
   resolveHandGuide,
+  resolvePropStates,
+  sanitizeCreatureBundle,
+  type CreatureBundle,
+  type CueKind,
+  type DeclarativeAttachmentData,
   type MountDynamicsMap,
   type PetConfig,
+  type PropStateSpec,
   type RigConfig,
   type RigPose,
   type SemanticIntent,
   type Skin,
+  type SurfaceMark,
+  type WardrobeTransitionOptions,
 } from "@mofli/core";
 import {
   bindDomActivity,
@@ -27,6 +38,7 @@ import {
   sourceSkinIds,
   registry,
   parts,
+  upsertDynamicPart,
   initialSkin,
   project,
   projectMode,
@@ -34,21 +46,48 @@ import {
   statesFor,
   expressionsFor,
   shapeOptions,
+  characterPresets,
   createCharacterPetConfig,
   generateMonochromeAttachments,
   generateCharacterPetConfig,
   presetNames,
+  propStateLabel,
+  validateBloubDesign,
+  type BloubContourSpec,
   type CharacterPreset,
 } from "./catalog.js";
 export class StudioModel {
   engine: PetEngine;
-  create(name: string) {
+  private customAttachmentData = new Map<string, DeclarativeAttachmentData>();
+  create(name: string, shapeSpec?: BloubContourSpec) {
     const entry = catalog[0];
     if (!entry) throw new Error("没有可用的宠物模板");
-    const skin = {
-      ...structuredClone(entry.skins[0]),
-      id: "pet-" + crypto.randomUUID(),
+    const template = shapeSpec
+      ? (entry.skins.find((s) => s.id === "bloub-reference") ?? entry.skins[0])
+      : entry.skins[0];
+    const skin: Skin = {
+      ...structuredClone(template),
+      id: "pet-" + crypto.randomUUID().slice(0, 12),
       name: name.trim() || "Mallow",
+      ...(shapeSpec
+        ? {
+            design: validateBloubDesign({
+              version: 1,
+              motion: "mellow",
+              shapeSpec,
+            }),
+            rigConfig: {
+              shape: -1,
+              customFace: 1,
+              eyeWidth: 0.16,
+              eyeHeight: 0.22,
+              eyeSpacing: 24,
+              faceYaw: 0,
+              facePitch: -2,
+              faceRoll: 0,
+            },
+          }
+        : {}),
     };
     entry.skins.push(skin);
     this.import({
@@ -59,7 +98,7 @@ export class StudioModel {
       attachments: [],
     });
     this.clearStatus();
-    this.changed();
+    this.changed(`已创建：${skin.name}`);
   }
   time = 0;
   timelineStart = 0;
@@ -76,6 +115,7 @@ export class StudioModel {
   deskInputActive = false;
   privacyPreview = false;
   propDemoActive = false;
+  activePropState = "idle";
   private propDemoElapsed = 0;
   private propBurst: {
     propId: string;
@@ -88,6 +128,7 @@ export class StudioModel {
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   dirty = false;
   attachments: PetConfig["attachments"] = [];
+  private wardrobe = new WardrobeController();
   listeners = new Set<() => void>();
   revision = 0;
   constructor() {
@@ -145,6 +186,8 @@ export class StudioModel {
                 ...(draft.variants
                   ? { variants: { ...(base.variants ?? {}), ...draft.variants } }
                   : {}),
+                ...(draft.design !== undefined ? { design: draft.design } : {}),
+                ...(draft.markings !== undefined ? { markings: draft.markings } : {}),
               },
               rigConfig: { ...base.rigConfig, ...draft.rigConfig },
               pose: draft.pose,
@@ -157,8 +200,41 @@ export class StudioModel {
     }
     this.syncHandGuide();
   }
-  private syncHandGuide() {
-    this.engine.setHandGuide(resolveHandGuide(this.attachmentInstances()));
+  private syncHandGuide(transition: WardrobeTransitionOptions = { style: "none" }) {
+    const instances = this.attachmentInstances();
+    this.wardrobe.set(instances, this.time, transition);
+    this.engine.setHandGuide(resolveHandGuide(instances));
+    this.engine.setPropStates(resolvePropStates(instances));
+  }
+  get propStates(): PropStateSpec[] {
+    return this.engine.getPropStates();
+  }
+  setPropState(stateId: string) {
+    const spec = this.activePropSpec;
+    if (!spec) return;
+    if (stateId === "idle") {
+      this.propDemoActive = false;
+      this.propBurst = null;
+      this.activePropState = "idle";
+      this.engine.clearPropState(this.time);
+      this.changed(`${spec.label}：已切换为静置`);
+      return;
+    }
+    if (this.privacyPreview) {
+      this.privacyPreview = false;
+      this.domActivityCtrl?.setPrivacy(false);
+      this.engine.handle({ type: "privacy", active: false }, this.time);
+    }
+    this.ensurePawsEnabled();
+    this.propDemoActive = false;
+    this.propBurst = null;
+    this.playing = true;
+    this.syncHandGuide();
+    this.activePropState = stateId;
+    this.engine.setPropState(stateId, this.time);
+    const matched = this.propStates.find((s) => s.id === stateId);
+    const label = propStateLabel(stateId, matched?.label ?? stateId);
+    this.changed(`${spec.label}状态：${label}`);
   }
   get activePropId(): string | null {
     for (const a of this.attachments) {
@@ -237,6 +313,8 @@ export class StudioModel {
     this.ensurePawsEnabled();
     this.playing = true;
     this.propDemoActive = true;
+    this.activePropState = "idle";
+    this.engine.clearPropState(this.time);
     this.propBurst = null;
     this.propDemoElapsed = 0;
     this.stepPropInteraction(0.1);
@@ -255,6 +333,10 @@ export class StudioModel {
     }
     this.ensurePawsEnabled();
     this.playing = true;
+    if (this.activePropState !== "idle") {
+      this.activePropState = "idle";
+      this.engine.clearPropState(this.time);
+    }
     this.propBurst = {
       propId,
       actionId: action.id,
@@ -508,6 +590,10 @@ export class StudioModel {
     }
     this.propDemoActive = false;
     this.propBurst = null;
+    if (this.activePropState !== "idle") {
+      this.activePropState = "idle";
+      this.engine.clearPropState(this.time);
+    }
     this.domActivityCtrl = bindDomActivity(
       {
         handle: (event, t) => {
@@ -571,33 +657,139 @@ export class StudioModel {
   export() {
     return registry.export(this.engine, this.attachments);
   }
-  import(value: unknown) {
-    const next = registry.resolve(value);
-    this.engine = next.engine;
+  exportBundle(): CreatureBundle {
+    const config = this.export();
+    const usedCustom = config.attachments
+      .map((ref) => this.customAttachmentData.get(ref.type))
+      .filter((d): d is DeclarativeAttachmentData => Boolean(d));
+    return {
+      version: 1,
+      config,
+      ...(usedCustom.length ? { attachments: usedCustom } : {}),
+    };
+  }
+  get dynamicAttachmentCount() {
+    return this.customAttachmentData.size;
+  }
+  import(value: unknown, options?: { sanitize?: boolean }) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("无效的宠物 JSON");
+    }
+    const obj = value as Record<string, unknown>;
+    if (obj.version !== undefined && obj.version !== 1) {
+      throw new Error(`不支持的配置版本: ${String(obj.version)}`);
+    }
+    const isBundle = "config" in obj;
+    let nextEngine: PetEngine;
+    let nextConfig: PetConfig;
+    let customCount = 0;
+    let warningCount = 0;
+
+    if (isBundle || options?.sanitize) {
+      const sanitized = sanitizeCreatureBundle(obj, registry);
+      warningCount = sanitized.warnings.length;
+      const resolved = registry.resolveBundle(sanitized.bundle, {
+        register: true,
+        replace: true,
+      });
+      nextEngine = resolved.engine;
+      nextConfig = resolved.config;
+      customCount = resolved.customAttachments.length;
+      if (sanitized.bundle.attachments?.length) {
+        for (const rawData of sanitized.bundle.attachments) {
+          this.customAttachmentData.set(rawData.id, rawData);
+        }
+      }
+      for (const att of resolved.customAttachments) {
+        const meta = this.customAttachmentData.get(att.id);
+        upsertDynamicPart(meta?.name ?? att.id, att);
+      }
+    } else {
+      const next = registry.resolve(value);
+      nextEngine = next.engine;
+      nextConfig = next.config;
+    }
+
+    this.engine = nextEngine;
     this.cycling = false;
     this.activeIntent = null;
     this.privacyPreview = false;
     this.domActivityCtrl?.setPrivacy(false);
-    const entry = catalog.find((e) => e.rig.id === next.config.skin.rig)!;
-    if (!entry.skins.some((s) => s.id === next.config.skin.id))
-      entry.skins.push(next.config.skin);
-    this.attachments = next.config.attachments;
+    const entry = catalog.find((e) => e.rig.id === nextConfig.skin.rig)!;
+    if (!entry.skins.some((s) => s.id === nextConfig.skin.id))
+      entry.skins.push(nextConfig.skin);
+    this.attachments = nextConfig.attachments;
     this.propBurst = null;
+    this.activePropState = "idle";
     this.propDemoElapsed = 0;
     this.propDemoActive = !!this.activePropId && !this.deskInputActive;
     this.time = 0;
     this.timelineStart = 0;
-    this.changed("已还原完整宠物");
+    const msg =
+      customCount > 0
+        ? `已载入 AI 角色包（含 ${customCount} 件自定义零件${warningCount ? `，自动修正 ${warningCount} 项` : ""}）`
+        : warningCount > 0
+          ? `已载入形象（自动修正 ${warningCount} 项）`
+          : "已还原完整宠物";
+    this.changed(msg);
+  }
+  importJsonText(rawText: string) {
+    const trimmed = rawText.trim();
+    if (!trimmed) throw new Error("请先粘贴 JSON 内容");
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+    const body = fenced ? fenced[1]!.trim() : trimmed;
+    const parsed = JSON.parse(body);
+    this.import(parsed, { sanitize: true });
+  }
+  private async copyText(text: string, message: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.cssText = "position:fixed;left:-9999px;opacity:0";
+      document.body.append(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    this.changed(message);
+    return text;
+  }
+  copyAiPrompt() {
+    return this.copyText(
+      buildAiAuthoringPrompt(registry),
+      "已复制 AI 创作提示词，直接发给任意大模型即可生成角色",
+    );
+  }
+  copyAiSchema() {
+    return this.copyText(
+      JSON.stringify(MOFLI_JSON_SCHEMAS.creatureBundle, null, 2),
+      "已复制 CreatureBundle JSON Schema",
+    );
   }
   choose(skin: Skin) {
     const same = skin.rig === this.skin.rig;
     this.activeIntent = null;
+    const uprightSkin =
+      skin.id === "bloub-reference" && !skin.rigConfig?.customFace
+        ? {
+            ...skin,
+            rigConfig: {
+              ...(skin.rigConfig ?? {}),
+              customFace: 1,
+              faceYaw: 0,
+              facePitch: 0,
+              faceRoll: 0,
+            },
+          }
+        : skin;
     if (same) {
       this.engine.react("idle", this.time);
-      this.engine.setSkin(skin, this.time, { restart: false });
+      this.engine.setSkin(uprightSkin, this.time, { restart: false });
     } else {
-      const rig = catalog.find((e) => e.rig.id === skin.rig)!.rig;
-      this.engine = new PetEngine(rig, skin, {
+      const rig = catalog.find((e) => e.rig.id === uprightSkin.rig)!.rig;
+      this.engine = new PetEngine(rig, uprightSkin, {
         pose: rig.poseParameters?.state
           ? {
               state: Math.max(
@@ -650,6 +842,59 @@ export class StudioModel {
     this.engine.setRigConfig({ ...this.config, ...config }, this.time);
     this.changed();
   }
+  setShapeSpec(shapeSpec: BloubContourSpec) {
+    const curDesign = this.skin.design as { motion?: string } | undefined;
+    const rawMotion =
+      this.skin.variants?.temperament ?? curDesign?.motion ?? "mellow";
+    const motion = (
+      rawMotion === "spry" || rawMotion === "steady" || rawMotion === "classic"
+        ? rawMotion
+        : "mellow"
+    ) as "mellow" | "spry" | "steady" | "classic";
+    const nextDesign = validateBloubDesign({
+      version: 1,
+      motion,
+      shapeSpec,
+    });
+    const nextSkin: Skin = {
+      ...this.skin,
+      design: nextDesign,
+      ...(this.skin.rigConfig?.shape !== undefined
+        ? { rigConfig: { ...this.skin.rigConfig, shape: -1 } }
+        : {}),
+    };
+    this.engine.setCharacter(
+      {
+        skin: nextSkin,
+        rigConfig: { ...this.config, shape: -1 },
+        pose: this.pose,
+      },
+      this.time,
+      { restart: false },
+    );
+    this.changed();
+  }
+  resetSkinDefaults() {
+    const presetMatch = characterPresets.find(
+      (p) => p.design && `preset-${p.id}` === this.skin.id,
+    );
+    if (presetMatch) {
+      const defaults = createCharacterPetConfig(presetMatch);
+      this.engine.setCharacter(
+        {
+          skin: defaults.skin,
+          rigConfig: defaults.rigConfig,
+          pose: this.pose,
+        },
+        this.time,
+        { restart: false },
+      );
+      this.clearStatus();
+      this.changed();
+      return;
+    }
+    this.choose(this.entry.skins.find((s) => s.id === this.skin.id) ?? this.skin);
+  }
   setPose(pose: RigPose) {
     if (this.activeIntent) {
       this.activeIntent = null;
@@ -661,6 +906,25 @@ export class StudioModel {
   }
   state(index: number) {
     this.setPose({ state: index });
+  }
+  emitCue(kind: CueKind, text?: string) {
+    this.playing = true;
+    this.engine.emitCue(
+      {
+        kind,
+        mount: "head.crown",
+        ...(text ? { text } : {}),
+      },
+      this.time,
+    );
+    if (kind === "alert" || kind === "burst") {
+      this.engine.impulse({ y: -1.15, squash: -0.52 }, this.time);
+    } else if (kind === "sweat") {
+      this.engine.impulse({ x: -0.25, y: 0.62, squash: 0.35 }, this.time);
+    } else {
+      this.engine.impulse({ y: -0.68, squash: -0.3 }, this.time);
+    }
+    this.changed();
   }
   color(key: string, value: string) {
     this.engine.setCharacter(
@@ -748,13 +1012,15 @@ export class StudioModel {
     if (on) next.push({ id: type, type, version: 1 });
     registry.export(this.engine, next);
     this.attachments = next;
+    this.syncHandGuide({ style: "pop" });
     let statusMessage: string | undefined;
     if (mount === "character.prop") {
       this.propBurst = null;
       this.propDemoElapsed = 0;
+      this.activePropState = "idle";
+      this.engine.clearPropState(this.time);
       if (on) {
         const autoHands = this.ensurePawsEnabled();
-        this.syncHandGuide();
         if (!this.deskInputActive) {
           this.propDemoActive = true;
           this.playing = true;
@@ -804,6 +1070,10 @@ export class StudioModel {
     if (this.activeIntent) engine.react(this.activeIntent, 0);
     const instances = this.attachmentInstances();
     engine.setHandGuide(resolveHandGuide(instances));
+    engine.setPropStates(resolvePropStates(instances));
+    if (this.activePropState !== "idle" && !this.privacyPreview) {
+      engine.setPropState(this.activePropState, 0);
+    }
     const demoSpec =
       this.activePropId && this.propDemoActive && !this.privacyPreview
         ? getPropInteractionSpec(this.activePropId)
@@ -879,6 +1149,7 @@ export class StudioModel {
     this.cycling = false;
     this.attachments = next.config.attachments;
     this.propBurst = null;
+    this.activePropState = "idle";
     this.propDemoElapsed = 0;
     this.propDemoActive = !!this.activePropId && !this.deskInputActive;
     this.time = 0;
@@ -894,6 +1165,7 @@ export class StudioModel {
     });
     registry.export(this.engine, next);
     this.attachments = next;
+    this.syncHandGuide({ style: "pop" });
     this.changed("已随机搭配饰品");
   }
   shuffleCharacter() {
@@ -906,6 +1178,7 @@ export class StudioModel {
     this.domActivityCtrl?.setPrivacy(false);
     this.attachments = next.config.attachments;
     this.propBurst = null;
+    this.activePropState = "idle";
     this.propDemoElapsed = 0;
     this.propDemoActive = !!this.activePropId && !this.deskInputActive;
     this.time = 0;
@@ -915,8 +1188,13 @@ export class StudioModel {
   clearAttachments() {
     if (!this.attachments.length) return;
     this.attachments = [];
+    this.syncHandGuide({ style: "pop" });
     this.propDemoActive = false;
     this.propBurst = null;
+    if (this.activePropState !== "idle") {
+      this.activePropState = "idle";
+      this.engine.clearPropState(this.time);
+    }
     this.propDemoElapsed = 0;
     this.changed("已清空饰品");
   }
@@ -932,13 +1210,28 @@ export class StudioModel {
     this.syncSequence();
     return this.engine.sample(this.time);
   }
+  composeFrame(
+    base: ReturnType<PetEngine["sample"]>,
+    dynamics?: MountDynamicsMap,
+  ) {
+    return this.wardrobe.compose(base, this.time, dynamics);
+  }
   frame(dynamics?: MountDynamicsMap) {
-    return composeAttachments(
-      this.baseFrame(),
-      this.attachmentInstances(),
+    return this.composeFrame(this.baseFrame(), dynamics);
+  }
+  setMarkings(markings: readonly SurfaceMark[]) {
+    const nextSkin: Skin = markings.length
+      ? { ...this.skin, markings: structuredClone(markings) as SurfaceMark[] }
+      : (() => {
+          const { markings: _removed, ...rest } = this.skin;
+          return rest;
+        })();
+    this.engine.setCharacter(
+      { skin: nextSkin, rigConfig: this.config, pose: this.pose },
       this.time,
-      dynamics,
+      { restart: false },
     );
+    this.changed(markings.length ? `已同步 ${markings.length} 处体表涂鸦` : "已清空体表涂鸦");
   }
   seek(value: number) {
     this.time = Math.max(0, Math.min(value, this.duration - 0.0001));
@@ -953,6 +1246,10 @@ export class StudioModel {
     }
     if (this.privacyPreview) {
       this.engine.handle({ type: "privacy", active: true }, this.time);
+    }
+    this.syncHandGuide();
+    if (this.activePropState !== "idle") {
+      this.engine.setPropState(this.activePropState, 0);
     }
     if (this.cycling) {
       let remaining = this.time;
@@ -995,6 +1292,10 @@ export class StudioModel {
           ),
         ),
         ...(Object.keys(variantDiff).length ? { variants: variantDiff } : {}),
+        ...(this.skin.design !== base.design && this.skin.design !== undefined
+          ? { design: this.skin.design }
+          : {}),
+        ...(this.skin.markings?.length ? { markings: this.skin.markings } : {}),
         rigConfig: Object.fromEntries(
           Object.entries(this.config).filter(([k, v]) => v !== defaults[k]),
         ),

@@ -1,12 +1,26 @@
-import type {AudioSignal,Frame,HandPoseGuide,InputActivityState,Point,Shape} from './index.js';
+import type {AudioSignal,Frame,HandPoseGuide,InputActivityState,Point,PropStateSnapshot,PropStateSpec,Shape} from './index.js';
 import {compose2D,type Affine2D,type SurfacePose} from './bindings.js';
 import {ZERO_DYNAMICS,type MountDynamics,type MountDynamicsMap} from './springs.js';
 export interface VolumeMount {originDepth?:number;origin:Point;scale:number;right:readonly number[];down:readonly number[];forward:readonly number[]}
 export interface AttachmentPalette {ink:string;paper:string;body?:string;accent?:string}
-export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; dynamics?(member?:string):Readonly<MountDynamics>; input?:Readonly<InputActivityState>; audio?:Readonly<AudioSignal>; time:number; palette?:AttachmentPalette; slots?:readonly string[]}
+export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; dynamics?(member?:string):Readonly<MountDynamics>; input?:Readonly<InputActivityState>; audio?:Readonly<AudioSignal>; propState?:Readonly<PropStateSnapshot>; time:number; palette?:AttachmentPalette; slots?:readonly string[]}
 export interface MountFrame {members?:MountFrames;surface?:readonly [number,number];volume?:VolumeMount;kind:'frame';version:1;matrix:Affine2D;visibility:number}
 export type MountFrames=Record<string,MountFrame>;
-export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;/** Optional declarative hand placement & interaction zones for rigs with articulated hands. */ handGuide?:HandPoseGuide;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
+export type AttachmentHitBox =
+  | { x?: number; y?: number; width: number; height: number }
+  | { x?: number; y?: number; radius: number };
+
+export interface AttachmentHitTarget {
+  id: string;
+  type: string;
+  mount: string;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+}
+
+export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;/** Optional declarative hand placement & interaction zones for rigs with articulated hands. */ handGuide?:HandPoseGuide;/** Optional declarative interactive states supported by this prop (discoverable by downstream hosts & Studio). */ states?:readonly PropStateSpec[];/** Optional mount-local interactive hit region so hosts can click props or accessories directly. */ hitArea?:AttachmentHitBox;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
 export interface AttachmentInstance {id:string;attachment:Attachment;parameters?:Record<string,number>;color?:string}
 
 /** Extract the active declarative HandPoseGuide (scaled by instance size) from worn attachments. */
@@ -85,7 +99,7 @@ export function resolveAttachmentColor(value:string|number|undefined,palette:Att
 }
 
 /** Shared projection for attachments and mount diagnostics. */
-export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalette,slots?:readonly string[],dynamics?:(member?:string)=>Readonly<MountDynamics>,input?:Readonly<InputActivityState>,audio?:Readonly<AudioSignal>):AttachmentContext {
+export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalette,slots?:readonly string[],dynamics?:(member?:string)=>Readonly<MountDynamics>,input?:Readonly<InputActivityState>,audio?:Readonly<AudioSignal>,propState?:Readonly<PropStateSnapshot>):AttachmentContext {
   const target=(member?:string)=>{
    const target=member?m.members?.[member]:m;
    if(!target)throw new Error(`Unknown mount member: ${member}`);
@@ -96,7 +110,7 @@ export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalett
    const [x,y,z]=point;
    return {x:v.origin.x+v.scale*(x*v.right[0]!+y*v.down[0]!+z*v.forward[0]!),y:v.origin.y+v.scale*(x*v.right[1]!+y*v.down[1]!+z*v.forward[1]!),depth:(v.originDepth??0)+x*v.right[2]!+y*v.down[2]!+z*v.forward[2]!};
   };
-  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),...(dynamics?{dynamics}:{}),...(input?{input}:{}),...(audio?{audio}:{}),project,surface:([u,v],member)=>{
+  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),...(dynamics?{dynamics}:{}),...(input?{input}:{}),...(audio?{audio}:{}),...(propState?{propState}:{}),project,surface:([u,v],member)=>{
    const region=target(member).surface;if(!region)throw new Error('Missing surface region');
    const [x,y]=region;
    const z=Math.sqrt(Math.max(0,1-(x+u)**2-(y+v)**2))-Math.sqrt(Math.max(0,1-x*x-y*y));
@@ -109,7 +123,7 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
  if(!instances.length)return frame;
  const palette=frame.palette??defaultPalette;
  const slotRank=new Map(Object.keys(frame.slots??{}).map((k,i)=>[k,i]));
- const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,{rank:number;subRank:number;shape:Shape}[]>();
+ const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,{rank:number;subRank:number;shape:Shape}[]>(),attachmentHits:AttachmentHitTarget[]=[];
  for(const {id,attachment:a,parameters={},color} of instances){
   if(!/^[\w-]+$/.test(id)||ids.has(id))throw new Error('Invalid or duplicate attachment instance');ids.add(id);
   if(color!==undefined&&(typeof color!=='string'||!hexColorRe.test(color)))throw new Error(`Invalid attachment color: ${id}`);
@@ -121,13 +135,30 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
   const instancePalette:AttachmentPalette=color?{ink:color,paper:palette.paper,body:palette.ink,accent:color}:{ink:palette.ink,paper:palette.paper,body:palette.ink};
   const resolveColor=(v:string|number|undefined)=>resolveAttachmentColor(v,instancePalette);
   const dynLookup=dynamics?(member?:string)=>dynamics[member?`${a.mount}/${member}`:a.mount]??dynamics[a.mount]??ZERO_DYNAMICS:undefined;
-  const context=createMountContext(m,time,instancePalette,Object.keys(frame.slots??{}),dynLookup,frame.input,frame.audio);
+  const context=createMountContext(m,time,instancePalette,Object.keys(frame.slots??{}),dynLookup,frame.input,frame.audio,frame.propState);
   if(!parameters||typeof parameters!=='object'||Array.isArray(parameters)||Object.keys(parameters).some(k=>!Object.hasOwn(a.parameters??{},k)))throw new Error('Unknown attachment parameter');
   const resolved:Record<string,number>={};
   for(const [key,rule] of Object.entries(a.parameters??{})){
    const value=parameters[key]??rule.default;
    if(typeof value!=='number'||!Number.isFinite(value)||value<rule.min||value>rule.max)throw new Error(`Invalid attachment parameter: ${key}`);
    resolved[key]=value;
+  }
+  if(a.hitArea&&m.visibility>0.1){
+   const sizeMul=typeof resolved.size==='number'&&Number.isFinite(resolved.size)?resolved.size:1;
+   const lx=(a.hitArea.x??0)*sizeMul;
+   const ly=(a.hitArea.y??0)*sizeMul;
+   const halfW=('radius' in a.hitArea?a.hitArea.radius:a.hitArea.width*0.5)*sizeMul;
+   const halfH=('radius' in a.hitArea?a.hitArea.radius:a.hitArea.height*0.5)*sizeMul;
+   const ox=m.volume?m.volume.origin.x:m.matrix[4];
+   const oy=m.volume?m.volume.origin.y:m.matrix[5];
+   const sc=m.volume?m.volume.scale:Math.hypot(m.matrix[0],m.matrix[1]);
+   const cx=m.volume?ox+sc*(lx*m.volume.right[0]!+ly*m.volume.down[0]!):m.matrix[0]*lx+m.matrix[2]*ly+ox;
+   const cy=m.volume?oy+sc*(lx*m.volume.right[1]!+ly*m.volume.down[1]!):m.matrix[1]*lx+m.matrix[3]*ly+oy;
+   const rx=Math.max(8,Math.abs(halfW*sc));
+   const ry=Math.max(8,Math.abs(halfH*sc));
+   if([cx,cy,rx,ry].every(Number.isFinite)){
+    attachmentHits.push({id,type:a.id,mount:a.mount,cx,cy,rx,ry});
+   }
   }
   const shapes=a.sample(context,resolved).map(s=>{
    if(s.mask||s.paint)throw new Error('Attachment resources are not supported in v1');
@@ -158,7 +189,7 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
   }
   if(i<frame.shapes.length)shapes.push(frame.shapes[i]!);
  }
- return {...frame,shapes};
+ return {...frame,shapes,...(attachmentHits.length?{attachmentHits}:{})};
 }
 /** Utility for rigs: sample a deforming closed contour in a head-local direction. */
 export function contourMounts(points:readonly Point[],visibility:number,pose:SurfacePose|number=0):MountFrames {

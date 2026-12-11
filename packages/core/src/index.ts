@@ -1,10 +1,91 @@
 import { ClickTracker, type ClickReaction, type ClickHit, type HitArea } from './clicks.js';
 export type { ClickReaction, ClickHit, HitArea } from './clicks.js';
 export {defineResourcePack,collectResourcePacks,type ResourcePack} from './resource-pack.js';
-export type {SceneValue,SceneChannels} from './scene-values.js';
+export {
+  SCENE_SIGNAL_NAMES,
+  validateSceneValue,
+  validateSceneChannels,
+  type SceneSignalName,
+  type SceneRuntimeSignals,
+  type SceneValue,
+  type SceneChannels,
+} from "./scene-values.js";
 export type {AttachmentSolid,AttachmentFace} from './attachment-solids.js';
-export {defineAttachment,renderAttachmentScene,attachmentSceneBuilder,type AttachmentDefinition,type AttachmentScene,type AttachmentNode,type AttachmentNodeAttrs,type AttachmentPoint,type AttachmentMotion,type AttachmentMesh,type AttachmentGeometry,type AttachmentSceneInput} from './attachment-scene.js';
-export {PetRegistry,type PetConfig} from "./pet-config.js";
+export {
+  defineAttachment,
+  defineDeclarativeAttachment,
+  validateDeclarativeAttachment,
+  renderAttachmentScene,
+  attachmentSceneBuilder,
+  type AttachmentDefinition,
+  type DeclarativeAttachmentData,
+  type AttachmentScene,
+  type AttachmentNode,
+  type AttachmentNodeAttrs,
+  type AttachmentPoint,
+  type AttachmentMotion,
+  type AttachmentMesh,
+  type AttachmentGeometry,
+  type AttachmentSceneInput,
+} from "./attachment-scene.js";
+export {
+  PetRegistry,
+  type PetConfig,
+  type AttachmentRef,
+  type CreatureBundle,
+} from "./pet-config.js";
+export {
+  MOFLI_JSON_SCHEMAS,
+  sanitizeSurfaceMarkings,
+  sanitizeDeclarativeAttachment,
+  sanitizeCreatureBundle,
+  buildAiAuthoringPrompt,
+} from "./ai-schema.js";
+export {
+  WardrobeController,
+  type WardrobeTransitionStyle,
+  type WardrobeTransitionOptions,
+} from "./wardrobe.js";
+import {
+  BodyPhysicsTracker,
+  NEUTRAL_BODY_PHYSICS,
+  type PhysicsImpulse,
+  type BodyMotionSignal,
+  type BodyContactSignal,
+  type BodyPhysicsState,
+} from "./physics.js";
+export {
+  BodyPhysicsTracker,
+  NEUTRAL_BODY_PHYSICS,
+  type PhysicsImpulse,
+  type BodyMotionSignal,
+  type BodyContactSignal,
+  type BodyPhysicsState,
+};
+export {
+  createIdleGlanceState,
+  stepIdleGlance,
+  layoutPetGroup,
+  stepPetGroup,
+  type IdleGlancePeer,
+  type PetCrowdGazeState,
+  type PetCrowdBody,
+  type PetCrowdBounds,
+  type PetCrowdCollisionEvent,
+  type PetCrowdWallBounceEvent,
+  type PetCrowdEyeContactEvent,
+  type PetCrowdGazeTarget,
+  type PetCrowdStepResult,
+} from "./crowd.js";
+import { CueTracker, CUE_KINDS, type CueKind, type CueSignal } from "./cues.js";
+export { CueTracker, CUE_KINDS, type CueKind, type CueSignal };
+export {
+  SequencePlayer,
+  validateSequence,
+  type SequenceStep,
+  type PetSequence,
+  type SequenceEndEvent,
+} from "./sequence.js";
 export {headMounts,headMountCapabilities,type HeadMountInput} from "./mount-space.js";
 export {Spring1D,Spring2D,SecondaryMotionSolver,ZERO_DYNAMICS,type SpringConfig,type MountDynamics,type MountDynamicsMap} from './springs.js';
 export {PettingDetector,type PettingSample} from './petting.js';
@@ -38,8 +119,40 @@ export {
   type KeyInputSignal,
   type PointerInputSignal,
 };
+import {
+  PropStateTracker,
+  IDLE_PROP_STATE,
+  NEUTRAL_PROP_REACTION,
+  resolvePropStates,
+  resolvePropReaction,
+  mergeHandGuide,
+  validatePropStateId,
+  type PropFaceCue,
+  type PropHandPattern,
+  type PropPetReaction,
+  type PropStateSpec,
+  type PropStateSignal,
+  type PropStateSnapshot,
+  type ResolvedPropReaction,
+} from "./prop-state.js";
+export {
+  PropStateTracker,
+  IDLE_PROP_STATE,
+  NEUTRAL_PROP_REACTION,
+  resolvePropStates,
+  resolvePropReaction,
+  mergeHandGuide,
+  validatePropStateId,
+  type PropFaceCue,
+  type PropHandPattern,
+  type PropPetReaction,
+  type PropStateSpec,
+  type PropStateSignal,
+  type PropStateSnapshot,
+  type ResolvedPropReaction,
+};
 export {AGENT_STATES,agentStateProfile,createAgentAdapter,type AgentState,type AgentStateProfile,type AgentPetTarget,type AgentAdapter} from './agent.js';
-export {composeAttachments,contourMounts,resolveAttachmentColor,resolveHandGuide,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type VolumeMount,type AttachmentContext,type AttachmentPalette} from "./attachments.js";
+export {composeAttachments,contourMounts,resolveAttachmentColor,resolveHandGuide,type MountFrame,type MountFrames,type Attachment,type AttachmentInstance,type AttachmentHitBox,type AttachmentHitTarget,type VolumeMount,type AttachmentContext,type AttachmentPalette} from "./attachments.js";
 import type { SvgResource } from "./resources.js";
 export type { SvgResource } from "./resources.js";
 import type { Affine2D, Vec3 } from "./bindings.js";
@@ -109,6 +222,10 @@ export interface SurfaceMark {
   color: string;
   opacity: number;
   points: Point[];
+  /** Render as a closed filled decal ("fill", default for >=3 points) or open rounded brushstroke ("stroke"). */
+  mode?: "fill" | "stroke";
+  /** Normalized stroke width in [0.01, 0.4] when mode === "stroke" (default 0.08). */
+  width?: number;
 }
 export interface Skin {
   design?: unknown;
@@ -161,6 +278,12 @@ export interface PetState {
   input?: InputActivityState;
   /** Optional declarative hand placement guide from the active interactive prop. */
   handGuide?: HandPoseGuide;
+  /** Optional active interactive prop state driven by downstream host/scene logic. */
+  propState?: PropStateSnapshot;
+  /** Optional smoothly blended rig embodiment channels resolved from the active prop state. */
+  propReaction?: ResolvedPropReaction;
+  /** Optional whole-body 2nd-order physics impulse & host motion inertia offset/squash. */
+  bodyPhysics?: BodyPhysicsState;
 }
 export interface Shape {
   mask?: string;
@@ -207,6 +330,8 @@ export interface SurfaceMaterial {
 }
 export interface Frame {
   hitArea?: HitArea;
+  /** ViewBox-space interactive hit bounds for worn attachments that declare hitArea. */
+  attachmentHits?: import("./attachments.js").AttachmentHitTarget[];
   mounts?: import("./attachments.js").MountFrames;
   slots?: Record<string,number>;
   slotMasks?: Record<string,string>;
@@ -217,6 +342,8 @@ export interface Frame {
   input?: Readonly<InputActivityState>;
   /** Optional real-time voice/audio loudness & pulse forwarded to reactive attachments (e.g. desk mic, synth). */
   audio?: Readonly<AudioSignal>;
+  /** Optional active interactive prop state forwarded to reactive attachments. */
+  propState?: Readonly<PropStateSnapshot>;
   viewBox?: { x: number; y: number; width: number; height: number };
   shapes: Shape[];
   anchors: Point[];
@@ -342,7 +469,10 @@ export function validateMarkings(value: unknown, rig: Rig): SurfaceMark[] {
       !mark ||
       typeof mark !== "object" ||
       Object.keys(mark).some(
-        (k) => !["id", "slot", "color", "opacity", "points"].includes(k),
+        (k) =>
+          !["id", "slot", "color", "opacity", "points", "mode", "width"].includes(
+            k,
+          ),
       )
     )
       throw new Error("Invalid marking");
@@ -364,8 +494,26 @@ export function validateMarkings(value: unknown, rig: Rig): SurfaceMark[] {
       mark.opacity > 1
     )
       throw new Error("Invalid marking opacity");
-    if (!Array.isArray(mark.points) || mark.points.length !== 32)
-      throw new Error("Marking needs 32 corresponding boundary points");
+    if (
+      mark.mode !== undefined &&
+      mark.mode !== "fill" &&
+      mark.mode !== "stroke"
+    )
+      throw new Error("Invalid marking mode");
+    if (
+      mark.width !== undefined &&
+      (typeof mark.width !== "number" ||
+        !Number.isFinite(mark.width) ||
+        mark.width < 0.01 ||
+        mark.width > 0.4)
+    )
+      throw new Error("Invalid marking width");
+    if (
+      !Array.isArray(mark.points) ||
+      mark.points.length < 2 ||
+      mark.points.length > 128
+    )
+      throw new Error("Marking needs 2–128 boundary points");
     for (const p of mark.points)
       if (
         !p ||
@@ -433,6 +581,38 @@ export type PetEvent =
       scroll?: number;
     }
   | { type: "privacy"; active: boolean }
+  | {
+      type: "prop.state";
+      state: string;
+      intensity?: number;
+      tempo?: number;
+      duration?: number;
+    }
+  | {
+      type: "physics.impulse";
+      x?: number;
+      y?: number;
+      spin?: number;
+      squash?: number;
+    }
+  | {
+      type: "physics.motion";
+      vx: number;
+      vy: number;
+      angular?: number;
+    }
+  | {
+      type: "physics.contact";
+      contact: BodyContactSignal | null;
+    }
+  | {
+      type: "physics.contacts";
+      contacts: readonly BodyContactSignal[];
+    }
+  | {
+      type: "cue.emit";
+      cue: CueSignal;
+    }
   | { type: "wake" };
 export interface EngineOptions {
   transitionDuration?: number;
@@ -477,7 +657,7 @@ export class PetEngine {
   }
   private begin(time: number) {
     this.assertTime(time);
-    this.transition = { from: this.sample(time), at: time };
+    this.transition = { from: this.sampleBase(time), at: time };
     this.lastEventTime = time;
   }
   play(value: unknown, time: number): boolean {
@@ -520,6 +700,9 @@ export class PetEngine {
   private audioSample: AudioSignal = { level: 0, pulse: 0 };
   private audioAt = -100;
   private activityTracker = new InputActivityTracker();
+  private propStateTracker = new PropStateTracker();
+  private bodyPhysicsTracker = new BodyPhysicsTracker();
+  private cueTracker = new CueTracker();
   private handGuide: HandPoseGuide | undefined;
   private pettingAtTime(time: number): number {
     if (this.pettingPeak <= 0 || time < this.pettingAt) return 0;
@@ -575,6 +758,65 @@ export class PetEngine {
   }
   getHandGuide(): HandPoseGuide | undefined {
     return this.handGuide ? structuredClone(this.handGuide) : undefined;
+  }
+  /** Register declarative interactive states declared by the active prop attachment. */
+  setPropStates(specs: readonly PropStateSpec[] | null | undefined) {
+    this.propStateTracker.setSpecs(specs);
+  }
+  /** Discover declared interactive states supported by the currently active prop. */
+  getPropStates(): PropStateSpec[] {
+    return this.propStateTracker.getSpecs();
+  }
+  /** Switch the active interactive prop state (driven by downstream host/scene logic). */
+  setPropState(
+    stateOrSignal: string | PropStateSignal | null | undefined,
+    time = this.lastEventTime,
+  ) {
+    if (!stateOrSignal) {
+      this.handle({ type: "prop.state", state: "idle" }, time);
+      return;
+    }
+    const signal: PropStateSignal =
+      typeof stateOrSignal === "string"
+        ? { state: stateOrSignal }
+        : stateOrSignal;
+    this.handle({ type: "prop.state", ...signal }, time);
+  }
+  /** Smoothly return the active interactive prop state to idle. */
+  clearPropState(time = this.lastEventTime) {
+    this.handle({ type: "prop.state", state: "idle" }, time);
+  }
+  /** Sample the current smoothed interactive prop state snapshot. */
+  getPropState(time = this.lastEventTime, reducedMotion = false): PropStateSnapshot {
+    return this.propStateTracker.sample(time, reducedMotion);
+  }
+  /** Inject a bounded 2nd-order physical jolt into the pet body (deterministic closed-form spring). */
+  impulse(signal: PhysicsImpulse, time = this.lastEventTime) {
+    this.handle({ type: "physics.impulse", ...signal }, time);
+  }
+  /** Feed external host velocity (e.g., dragging a desktop window) for smooth inertial lean and squash. */
+  feedMotion(signal: BodyMotionSignal, time = this.lastEventTime) {
+    this.handle({ type: "physics.motion", ...signal }, time);
+  }
+  /** Apply directional soft-body contact pressure (e.g., colliding with another pet or wall). */
+  setContact(contact: BodyContactSignal | null, time = this.lastEventTime) {
+    this.handle({ type: "physics.contact", contact }, time);
+  }
+  /** Apply up to 4 simultaneous directional soft-body contacts (e.g. pinched between multiple pets or a wall). */
+  setContacts(contacts: readonly BodyContactSignal[], time = this.lastEventTime) {
+    this.handle({ type: "physics.contacts", contacts }, time);
+  }
+  /** Release any active soft-body contact pressure with elastic rebound. */
+  clearContact(time = this.lastEventTime) {
+    this.handle({ type: "physics.contacts", contacts: [] }, time);
+  }
+  /** Emit a declarative vector transient cue (sparkle, heart, star, note, sweat, alert, check, burst, badge). */
+  emitCue(signal: CueSignal, time = this.lastEventTime) {
+    this.handle({ type: "cue.emit", cue: signal }, time);
+  }
+  /** Clear all active transient cues immediately. */
+  clearCues() {
+    this.cueTracker.clear();
   }
   setSkin(
     skin: unknown,
@@ -715,7 +957,12 @@ export class PetEngine {
       )
         throw new Error("Intent duration must be finite and positive");
       if (event.intent !== "sleep") this.lastActiveAt = time;
-      const same = this.activeIntent?.name === event.intent;
+      const same = Boolean(
+        this.activeIntent &&
+          this.activeIntent.name === event.intent &&
+          (this.activeIntent.duration === undefined ||
+            time < this.activeIntent.at + this.activeIntent.duration),
+      );
       if (!same) this.begin(time);
       if (event.intent === "idle") {
         this.activeIntent = null;
@@ -787,6 +1034,24 @@ export class PetEngine {
     } else if (event.type === "privacy") {
       this.activityTracker.handlePrivacy(Boolean(event.active), time);
       if (event.active) this.lastActiveAt = Math.max(this.lastActiveAt, time);
+    } else if (event.type === "prop.state") {
+      this.propStateTracker.handle(event, time);
+      if (event.state !== "idle") wakeUp();
+    } else if (event.type === "physics.impulse") {
+      this.bodyPhysicsTracker.impulse(event, time);
+      wakeUp();
+    } else if (event.type === "physics.motion") {
+      this.bodyPhysicsTracker.feedMotion(event, time);
+      if (Math.hypot(event.vx, event.vy) > 0.15) wakeUp();
+    } else if (event.type === "physics.contact") {
+      this.bodyPhysicsTracker.setContact(event.contact, time);
+      if (event.contact && event.contact.depth > 0.05) wakeUp();
+    } else if (event.type === "physics.contacts") {
+      this.bodyPhysicsTracker.setContacts(event.contacts, time);
+      if (event.contacts.some((c) => c.depth > 0.05)) wakeUp();
+    } else if (event.type === "cue.emit") {
+      this.cueTracker.emit(event.cue, time);
+      wakeUp();
     } else if (event.type === "tap") {
       wakeUp();
       const click = this.clicks.next(event.hit ?? { region: 'body', point: {x:0,y:0} }, event.at ?? time, event.choice);
@@ -822,7 +1087,11 @@ export class PetEngine {
     }
     this.lastEventTime = time;
   }
-  private sampleInput(time: number, reducedMotion = false): Parameters<Rig["sample"]>[0] {
+  private sampleInput(
+    time: number,
+    reducedMotion = false,
+    intentOverride?: { name: SemanticIntent; at: number; duration?: number } | null,
+  ): Parameters<Rig["sample"]>[0] {
     if (!Number.isFinite(time) || time < 0)
       throw new Error("Time must be finite and non-negative");
     const motion: Record<string, number> = Object.fromEntries(
@@ -834,11 +1103,13 @@ export class PetEngine {
         sampleBehavior(this.action.clip, time - this.action.at),
       );
     const activeIntent =
-      this.activeIntent &&
-      (this.activeIntent.duration === undefined ||
-        time < this.activeIntent.at + this.activeIntent.duration)
-        ? this.activeIntent
-        : null;
+      intentOverride !== undefined
+        ? intentOverride
+        : this.activeIntent &&
+            (this.activeIntent.duration === undefined ||
+              time < this.activeIntent.at + this.activeIntent.duration)
+          ? this.activeIntent
+          : null;
     const petting = reducedMotion ? 0 : this.pettingAtTime(time);
     let sleepiness = 0;
     if (activeIntent?.name === "sleep") {
@@ -862,6 +1133,13 @@ export class PetEngine {
       }
     }
     const input = this.activityTracker.sample(time, reducedMotion);
+    const propState = this.propStateTracker.sample(time, reducedMotion);
+    const { reaction: propReaction, handGuide: effectiveHandGuide } =
+      resolvePropReaction(
+        this.propStateTracker.getSpecs(),
+        propState,
+        this.handGuide,
+      );
     let look = reducedMotion ? this.state.look : this.lookAt(time);
     if (!reducedMotion && input.active) {
       if (input.privacy > 0.02) {
@@ -878,6 +1156,21 @@ export class PetEngine {
         };
       }
     }
+    if (
+      !reducedMotion &&
+      propReaction.active &&
+      !(input.active && input.privacy > 0.02)
+    ) {
+      const pitchBias = propReaction.headPitch;
+      if (Math.abs(pitchBias) > 0.005) {
+        const k = clamp(Math.abs(pitchBias) * 0.52, 0, 0.55);
+        look = {
+          x: clamp(look.x * (1 - k * 0.3)),
+          y: clamp(look.y * (1 - k) + Math.sign(pitchBias) * 0.55 * k),
+        };
+      }
+    }
+    const bodyPhysics = this.bodyPhysicsTracker.sample(time, reducedMotion);
     return {
       time,
       skinTime: Math.max(0, time - this.skinAt),
@@ -895,7 +1188,9 @@ export class PetEngine {
         intentElapsed: activeIntent ? Math.max(0, time - activeIntent.at) : 0,
         audio,
         ...(input.active ? { input } : {}),
-        ...(this.handGuide ? { handGuide: this.handGuide } : {}),
+        ...(effectiveHandGuide ? { handGuide: effectiveHandGuide } : {}),
+        ...(propState.active ? { propState, propReaction } : {}),
+        ...(bodyPhysics.active ? { bodyPhysics } : {}),
       },
       skin: structuredClone(this.skin),
       reducedMotion,
@@ -903,8 +1198,12 @@ export class PetEngine {
       prepared: this.prepared,
     };
   }
-  sample(time: number, reducedMotion = false): Frame {
-    const sampleIn = this.sampleInput(time, reducedMotion);
+  private sampleFrameAt(
+    time: number,
+    reducedMotion: boolean,
+    intentOverride?: { name: SemanticIntent; at: number; duration?: number } | null,
+  ): Frame {
+    const sampleIn = this.sampleInput(time, reducedMotion, intentOverride);
     const raw = this.rig.sample(sampleIn);
     const audioActive =
       sampleIn.state.audio.level > 0.005 ||
@@ -918,19 +1217,57 @@ export class PetEngine {
             pulse: Math.max(0, Math.sin(time * 11.2)) * 0.48,
           }
       : undefined;
-    const frame =
-      sampleIn.state.input?.active || resolvedAudio
-        ? {
-            ...raw,
-            ...(sampleIn.state.input?.active ? { input: sampleIn.state.input } : {}),
-            ...(resolvedAudio ? { audio: resolvedAudio } : {}),
-          }
-        : raw;
+    return sampleIn.state.input?.active ||
+      resolvedAudio ||
+      sampleIn.state.propState?.active
+      ? {
+          ...raw,
+          ...(sampleIn.state.input?.active ? { input: sampleIn.state.input } : {}),
+          ...(resolvedAudio ? { audio: resolvedAudio } : {}),
+          ...(sampleIn.state.propState?.active
+            ? { propState: sampleIn.state.propState }
+            : {}),
+        }
+      : raw;
+  }
+  private sampleBase(time: number, reducedMotion = false): Frame {
+    let frame: Frame;
+    const expireAt =
+      this.activeIntent?.duration !== undefined
+        ? this.activeIntent.at + this.activeIntent.duration
+        : undefined;
+    const exitDur = Math.max(0.42, this.duration);
+    if (
+      !reducedMotion &&
+      expireAt !== undefined &&
+      this.duration > 0 &&
+      time >= expireAt &&
+      time < expireAt + exitDur
+    ) {
+      // Pure deterministic exit morph when a timed intent expires (no hard cut back to idle!)
+      const from = this.sampleFrameAt(
+        Math.max(this.activeIntent!.at, expireAt - 1e-4),
+        false,
+        this.activeIntent,
+      );
+      const to = this.sampleFrameAt(time, false, null);
+      const u = clamp((time - expireAt) / exitDur, 0, 1);
+      frame = blendFrames(from, to, u * u * (3 - 2 * u));
+    } else {
+      frame = this.sampleFrameAt(time, reducedMotion);
+    }
     if (!reducedMotion && this.transition && this.duration > 0) {
       const u = clamp((time - this.transition.at) / this.duration, 0, 1);
       return blendFrames(this.transition.from, frame, u * u * (3 - 2 * u));
     }
     return frame;
+  }
+  sample(time: number, reducedMotion = false): Frame {
+    return this.cueTracker.apply(
+      this.sampleBase(time, reducedMotion),
+      time,
+      reducedMotion,
+    );
   }
 }
 

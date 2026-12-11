@@ -126,7 +126,7 @@ try {
 import assert from 'node:assert/strict';
 import {PetEngine,PetRegistry} from '@mofli/core';
 import {grovePack,defineBloubSkin,bloubRig,deskWorkstation,propGuitar} from '@mofli/grove';
-assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,64);
+assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,67);
 const registry=new PetRegistry().registerPacks(grovePack);
 for(const skin of grovePack.skins)assert.ok(registry.create({version:1,skin,rigConfig:{},pose:{},attachments:[]}).sample(.75).shapes.length);
 const custom=defineBloubSkin({id:'consumer-custom',name:'Custom',colors:{body:'#567856'},variants:{hands:'paws'}});

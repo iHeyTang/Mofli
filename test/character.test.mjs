@@ -4,13 +4,15 @@ import { PetEngine, blendFrames, composeAttachments, validateSkin } from "@mofli
 import { bloubRig, defineBloubSkin } from "@mofli/grove/rigs/bloub";
 import {
   belly_patch,
+  bow,
   forehead_crescent,
   hat,
   panda_face,
+  round_glasses,
   soft_blush,
   tabby_stripes,
 } from "@mofli/grove/accessories";
-import { propGuitar } from "@mofli/grove/desk";
+import { deskTablet, deskWorkstation, propCamera, propGuitar } from "@mofli/grove/desk";
 import { doughSkin } from "@mofli/grove/skins/mofli-dough";
 import { bloubSkin } from "@mofli/grove/skins/bloub";
 
@@ -169,34 +171,83 @@ test("body surface slot masks stackable pattern accessories and exposes decalMas
   assert.equal(fluffyBase.surface?.decalMaskId, "face-mask");
 });
 
-test("composeAttachments preserves canonical slot order even when matte slots share the same insertion index", () => {
+test("composeAttachments enforces 3D depth order across desk props, body, head accessories, held props, and paws", () => {
   const matteWithPaws = new PetEngine(
     bloubRig,
     { ...doughSkin, variants: { ...doughSkin.variants, hands: "paws" } },
     { pose: { state: 0 } },
   ).sample(1, true);
-  // In matte mode with solid eyes, body.surface and stage.under-hands share the same numeric index.
+  // In matte mode with solid eyes, body.surface, head.overlay, and stage.under-hands share an insertion index
+  // and must be ordered strictly by canonical slot rank: body.surface < head.overlay < stage.under-hands.
   assert.equal(
     matteWithPaws.slots?.["body.surface"],
+    matteWithPaws.slots?.["head.overlay"],
+  );
+  assert.equal(
+    matteWithPaws.slots?.["head.overlay"],
     matteWithPaws.slots?.["stage.under-hands"],
   );
 
-  // Equip overlay hat, interactive guitar prop, and blush BEFORE body pattern tabby stripes.
-  const composed = composeAttachments(
+  // 1. Held/raised foreground props (guitar, camera) occlude body AND worn accessories (hat/bow/glasses),
+  // while front paws remain above held props.
+  const composedHeld = composeAttachments(
     matteWithPaws,
     [
       { id: "hat", attachment: hat },
+      { id: "bow", attachment: bow },
+      { id: "glasses", attachment: round_glasses },
       { id: "guitar", attachment: propGuitar },
       { id: "blush", attachment: soft_blush },
       { id: "tabby", attachment: tabby_stripes },
     ],
     1,
   );
-  const idx = (prefix) => composed.shapes.findIndex((s) => s.id.startsWith(prefix));
-  const lastIdx = (prefix) =>
-    composed.shapes.reduce((acc, s, i) => (s.id.startsWith(prefix) ? i : acc), -1);
+  const idx = (frame, prefix) => frame.shapes.findIndex((s) => s.id.startsWith(prefix));
+  const lastIdx = (frame, prefix) =>
+    frame.shapes.reduce((acc, s, i) => (s.id.startsWith(prefix) ? i : acc), -1);
 
-  assert.ok(lastIdx("attachment-tabby-") < idx("attachment-blush-"), "body.pattern must render under cheek surface accents");
-  assert.ok(lastIdx("attachment-blush-") < idx("attachment-guitar-"), "body.surface must render under stage.under-hands interactive props");
-  assert.ok(lastIdx("attachment-guitar-") < idx("attachment-hat-"), "stage.under-hands props must render under head.overlay accessories");
+  assert.ok(lastIdx(composedHeld, "attachment-tabby-") < idx(composedHeld, "attachment-blush-"), "body.pattern must render under cheek surface accents");
+  assert.ok(lastIdx(composedHeld, "attachment-blush-") < idx(composedHeld, "attachment-bow-"), "body.surface must render under head.overlay accessories");
+  assert.ok(lastIdx(composedHeld, "attachment-bow-") < idx(composedHeld, "attachment-guitar-"), "held guitar must occlude body-worn bowtie/scarf accessories");
+  assert.ok(lastIdx(composedHeld, "attachment-glasses-") < idx(composedHeld, "attachment-guitar-"), "held props must render above head.overlay accessories");
+  assert.ok(lastIdx(composedHeld, "attachment-guitar-") < idx(composedHeld, "limb-left-paw"), "front paws must render in front of held guitar");
+
+  // Raised camera also cleanly occludes glasses, bowtie, and body
+  const composedCam = composeAttachments(
+    matteWithPaws,
+    [
+      { id: "glasses", attachment: round_glasses },
+      { id: "bow", attachment: bow },
+      { id: "cam", attachment: propCamera },
+    ],
+    1,
+  );
+  assert.ok(lastIdx(composedCam, "attachment-glasses-") < idx(composedCam, "attachment-cam-"), "camera must occlude worn glasses");
+  assert.ok(lastIdx(composedCam, "attachment-bow-") < idx(composedCam, "attachment-cam-"), "camera must occlude worn bowtie");
+  assert.ok(lastIdx(composedCam, "attachment-cam-") < idx(composedCam, "limb-left-paw"), "paws hold camera from front");
+
+  // 2. Flat desktop props (keyboard/mouse & tablet board) sit in stage.desk UNDER body and worn accessories,
+  // while the tablet's held stylus stays above body/accessories and under the gripping paw.
+  const composedDesk = composeAttachments(
+    matteWithPaws,
+    [
+      { id: "bow", attachment: bow },
+      { id: "kb", attachment: deskWorkstation },
+    ],
+    1,
+  );
+  assert.ok(lastIdx(composedDesk, "attachment-kb-") < idx(composedDesk, "paper-body"), "mechanical keyboard/mouse sits beneath pet body on stage.desk");
+  assert.ok(idx(composedDesk, "paper-body") < idx(composedDesk, "attachment-bow-"), "bowtie sits in front of body and desk");
+
+  const composedTablet = composeAttachments(
+    matteWithPaws,
+    [
+      { id: "bow", attachment: bow },
+      { id: "tb", attachment: deskTablet },
+    ],
+    1,
+  );
+  assert.ok(idx(composedTablet, "attachment-tb-tb-body") < idx(composedTablet, "paper-body"), "drawing tablet board sits beneath pet body on stage.desk");
+  assert.ok(idx(composedTablet, "attachment-bow-") < idx(composedTablet, "attachment-tb-tb-pen-body"), "tablet stylus sits above collar accessories");
+  assert.ok(idx(composedTablet, "attachment-tb-tb-pen-body") < idx(composedTablet, "limb-right-paw"), "right paw grips over tablet stylus");
 });

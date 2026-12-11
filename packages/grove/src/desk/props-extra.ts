@@ -1,7 +1,10 @@
 import {
   clamp,
   type Attachment,
+  type FloatingKeyState,
   type HandPoseGuide,
+  type PropStateSnapshot,
+  type PropStateSpec,
   type Shape,
 } from "@mofli/core";
 
@@ -11,6 +14,50 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   const u = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
   return u * u * (3 - 2 * u);
 };
+
+function propStateWeight(
+  ps: PropStateSnapshot | undefined,
+  ...ids: string[]
+): number {
+  if (!ps?.active) return 0;
+  let w = 0;
+  if (ids.includes(ps.state)) w += ps.blend;
+  if (ps.previousState && ids.includes(ps.previousState)) w += 1 - ps.blend;
+  return clamp(w * ps.intensity, 0, 1);
+}
+
+function synthesizeExtraPops(
+  ps: PropStateSnapshot | undefined,
+  weight: number,
+  eventsPerCycle: number,
+  lifetimeEvents: number,
+): FloatingKeyState[] {
+  if (!ps?.active || weight <= 0.06 || ps.elapsed <= 0.01) return [];
+  const u = ps.phase * eventsPerCycle;
+  const head = Math.floor(u);
+  const maxSpan = Math.max(1, Math.min(6, Math.ceil(lifetimeEvents) + 1));
+  const start = Math.max(0, head - maxSpan + 1);
+  const out: FloatingKeyState[] = [];
+  for (let idx = start; idx <= head; idx++) {
+    const ageEvents = u - idx;
+    const progress = ageEvents / Math.max(0.25, lifetimeEvents);
+    if (progress < 0 || progress >= 1) continue;
+    const hand: "left" | "right" = idx % 2 === 0 ? "left" : "right";
+    const x = hand === "left" ? -0.6 + ((idx * 17) % 5) * 0.12 : 0.25 + ((idx * 13) % 5) * 0.15;
+    const y = (((idx * 23) % 5) / 4 - 0.5) * 0.9;
+    out.push({
+      id: 20000 + idx,
+      hand,
+      pos: { x: clamp(x, -0.95, 0.95), y: clamp(y, -0.8, 0.8) },
+      accent: idx % 5 === 0 ? "confirm" : "normal",
+      label: idx % 5 === 0 ? "★" : undefined,
+      age: ageEvents * 0.16,
+      duration: lifetimeEvents * 0.16,
+      progress,
+    });
+  }
+  return out;
+}
 
 export interface DefineExtraPropOptions {
   id: string;
@@ -272,19 +319,69 @@ export function definePropGamepad(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "casual",
+      label: "Casual Play",
+      description: "Relaxed steady controller gameplay",
+      petReaction: {
+        headPitch: 0.24,
+        headSway: 0.18,
+        bodyBounce: 0.18,
+        rhythmHz: 1.7,
+        faceCue: "focused",
+        handDrive: 0.66,
+        handPattern: "alternate",
+      },
+    },
+    {
+      id: "combo",
+      label: "Combo Mash",
+      description: "High-intensity button mashing combo",
+      petReaction: {
+        headPitch: 0.36,
+        headSway: 0.42,
+        bodyBounce: 0.58,
+        rhythmHz: 4.8,
+        faceCue: "excited",
+        handDrive: 1.0,
+        handPattern: "alternate",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0, y: 0.02, width: 1.42, height: 0.62 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
-      const leftPress = active ? inp!.leftHand.press : 0;
-      const rightPress = active ? inp!.rightHand.press : 0;
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
+      const playW = privacy <= 0.3 ? propStateWeight(ps, "casual", "combo") : 0;
+      const comboW = privacy <= 0.3 ? propStateWeight(ps, "combo") : 0;
+      const theta = ps?.active ? ps.phase * Math.PI * 2 : 0;
+      const stateLeft =
+        ps?.active && playW > 0.05
+          ? Math.pow(Math.max(0, Math.sin(theta)), 0.7) *
+            lerp(0.62, 1.0, comboW) *
+            playW
+          : 0;
+      const stateRight =
+        ps?.active && playW > 0.05
+          ? Math.pow(Math.max(0, Math.sin(theta + Math.PI)), 0.7) *
+            lerp(0.62, 1.0, comboW) *
+            playW
+          : 0;
+      const leftPress = Math.max(active ? inp!.leftHand.press : 0, stateLeft);
+      const rightPress = Math.max(active ? inp!.rightHand.press : 0, stateRight);
       const ptrPress = active
         ? Math.max(inp!.pointerLeft, inp!.pointerRight)
         : 0;
@@ -338,13 +435,15 @@ export function definePropGamepad(options: DefineExtraPropOptions): Attachment {
       const abLit = rightPress > 0.2 || ptrPress > 0.2;
       const activeBtn = !abLit
         ? -1
-        : lastY < -0.2
-          ? 0 // X (top)
-          : lastX < 0.28
-            ? 1 // Y (left)
-            : lastY > 0.25
-              ? 2 // B (bottom)
-              : 3; // A (right)
+        : active && (inp!.rightHand.press > 0.2 || ptrPress > 0.2)
+          ? lastY < -0.2
+            ? 0 // X (top)
+            : lastX < 0.28
+              ? 1 // Y (left)
+              : lastY > 0.25
+                ? 2 // B (bottom)
+                : 3 // A (right)
+          : Math.floor((ps?.phase ?? 0) * 2) % 4;
 
       const abxy = [
         { id: "x", lx: 0.35, ly: -0.095, dark: false },
@@ -561,8 +660,15 @@ export function definePropGamepad(options: DefineExtraPropOptions): Attachment {
       });
 
       // Sculpted 3D floating button badges (solid star / directional triangle / glossy cap — zero stick fonts)
-      if (active && inp!.floatingKeys.length) {
-        for (const fk of inp!.floatingKeys) {
+      const gpLivePops = active ? inp!.floatingKeys : [];
+      const gpPops =
+        gpLivePops.length > 0
+          ? gpLivePops
+          : privacy <= 0.3
+            ? synthesizeExtraPops(ps, playW, 2, lerp(1.3, 3.8, comboW))
+            : [];
+      if (gpPops.length) {
+        for (const fk of gpPops) {
           const u = clamp(fk.progress, 0, 1);
           const alpha =
             u < 0.1
@@ -728,19 +834,63 @@ export function definePropSynth(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "melody",
+      label: "Calm Melody",
+      description: "Gentle melodic keyboard playing",
+      petReaction: {
+        headPitch: 0.22,
+        headSway: 0.28,
+        bodyBounce: 0.18,
+        rhythmHz: 1.5,
+        faceCue: "cozy",
+        handDrive: 0.65,
+        handPattern: "alternate",
+      },
+    },
+    {
+      id: "arpeggio",
+      label: "Fast Arpeggio",
+      description: "Upbeat rapid synth arpeggio",
+      petReaction: {
+        headPitch: 0.28,
+        headSway: 0.52,
+        bodyBounce: 0.48,
+        rhythmHz: 3.8,
+        faceCue: "excited",
+        handDrive: 1.0,
+        handPattern: "alternate",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
-    slot: options.slot ?? "stage.under-hands",
+    slot: options.slot ?? "stage.desk",
     handGuide,
+    states,
+    hitArea: { x: 0, y: 0.0, width: 1.72, height: 0.56 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
       const audioLevel = context.audio?.level ?? 0;
-      const recoil = (active ? inp!.deskRecoil : 0) * 0.015 * s;
+      const playW =
+        privacy <= 0.3 ? propStateWeight(ps, "melody", "arpeggio") : 0;
+      const arpW = privacy <= 0.3 ? propStateWeight(ps, "arpeggio") : 0;
+      const stateRecoil =
+        ps?.active && playW > 0.05
+          ? Math.abs(Math.sin(ps.phase * Math.PI * 2)) *
+            lerp(0.25, 0.8, arpW) *
+            playW
+          : 0;
+      const recoil = Math.max(active ? inp!.deskRecoil : 0, stateRecoil) * 0.015 * s;
 
       const topY = -0.24 * s + recoil;
       const botY = 0.23 * s + recoil;
@@ -758,15 +908,24 @@ export function definePropSynth(options: DefineExtraPropOptions): Attachment {
       const kbLeftBot = -0.75 * s;
       const kbRightBot = 0.75 * s;
 
-      const keyEnergy = active ? inp!.keyHighlight : 0;
-      const typingEnergy = active ? clamp(inp!.typingEnergy, 0, 1) : 0;
+      const stateKeyPulse =
+        ps?.active && playW > 0.05
+          ? (0.42 + 0.58 * Math.abs(Math.sin(ps.phase * Math.PI * 2))) *
+            lerp(0.6, 1.0, arpW) *
+            playW
+          : 0;
+      const keyEnergy = Math.max(active ? inp!.keyHighlight : 0, stateKeyPulse);
+      const typingEnergy = Math.max(
+        active ? clamp(inp!.typingEnergy, 0, 1) : 0,
+        playW * lerp(0.4, 0.95, arpW),
+      );
       const waveAmp = clamp(
         0.18 + Math.max(keyEnergy, typingEnergy * 0.72) * 0.75 + audioLevel * 0.9,
         0.18,
         1,
       );
-      const hitKeyIdx =
-        active && keyEnergy > 0.2 && inp!.lastKeyPos
+      const liveHitIdx =
+        active && inp!.keyHighlight > 0.2 && inp!.lastKeyPos
           ? Math.min(
               whiteCount - 1,
               Math.max(
@@ -775,6 +934,11 @@ export function definePropSynth(options: DefineExtraPropOptions): Attachment {
               ),
             )
           : -1;
+      const stateHitIdx =
+        ps?.active && playW > 0.08
+          ? Math.floor(ps.phase * 2) % whiteCount
+          : -1;
+      const hitKeyIdx = liveHitIdx >= 0 ? liveHitIdx : stateHitIdx;
 
       // Live animated miniature OLED sine waveform
       const oledCx = -0.15 * s;
@@ -1072,8 +1236,15 @@ export function definePropSynth(options: DefineExtraPropOptions): Attachment {
       }
 
       // Engraved solid curved musical notes (`♪` / `♫`) rising smoothly from struck keys
-      if (active && inp!.floatingKeys.length) {
-        for (const fk of inp!.floatingKeys) {
+      const syLivePops = active ? inp!.floatingKeys : [];
+      const syPops =
+        syLivePops.length > 0
+          ? syLivePops
+          : privacy <= 0.3
+            ? synthesizeExtraPops(ps, playW, 2, lerp(1.4, 3.6, arpW))
+            : [];
+      if (syPops.length) {
+        for (const fk of syPops) {
           const u = clamp(fk.progress, 0, 1);
           const alpha =
             u < 0.1
@@ -1147,17 +1318,55 @@ export function definePropBook(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "read",
+      label: "Calm Reading",
+      description: "Unhurried page-by-page reading",
+      petReaction: {
+        headPitch: 0.38,
+        headSway: 0.08,
+        bodyBounce: 0.06,
+        rhythmHz: 0.65,
+        faceCue: "focused",
+        handDrive: 0.45,
+        handPattern: "tap-right",
+      },
+    },
+    {
+      id: "skim",
+      label: "Speed Skimming",
+      description: "Rapid multi-page speed reading",
+      petReaction: {
+        headPitch: 0.46,
+        headSway: 0.24,
+        bodyBounce: 0.34,
+        rhythmHz: 2.9,
+        faceCue: "strain",
+        handDrive: 0.96,
+        handPattern: "tap-right",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0, y: 0.0, width: 1.48, height: 0.56 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
+      const readW = privacy <= 0.3 ? propStateWeight(ps, "read") : 0;
+      const skimW = privacy <= 0.3 ? propStateWeight(ps, "skim") : 0;
+      const bookStateW = clamp(readW + skimW, 0, 1);
       const typingEnergy = active ? clamp(inp!.typingEnergy, 0, 1) : 0;
       const keyPops = active ? inp!.floatingKeys : [];
       const ptrBurst = active
@@ -1172,18 +1381,21 @@ export function definePropBook(options: DefineExtraPropOptions): Attachment {
         : 0;
 
       // Frenzy ramps smoothly from 0 (calm single turn) to 1 (frantic multi-page speed-reading!)
-      const frenzy = active
-        ? clamp(
-            Math.max(
-              typingEnergy,
-              Math.max(0, keyPops.length - 1) * 0.26,
-              ptrBurst * 0.85,
-              ptrFade * 0.35,
-            ),
-            0,
-            1,
-          )
-        : 0;
+      const frenzy = clamp(
+        Math.max(
+          active
+            ? Math.max(
+                typingEnergy,
+                Math.max(0, keyPops.length - 1) * 0.26,
+                ptrBurst * 0.85,
+                ptrFade * 0.35,
+              )
+            : 0,
+          skimW * 0.94 + readW * 0.12,
+        ),
+        0,
+        1,
+      );
       const smoothFrenzy = frenzy * frenzy * (3 - 2 * frenzy);
       // Single-sheet turn accelerates from 0.54s (calm) down to 0.25s (frantic multi-page fan!)
       const flipDur = lerp(0.54, 0.25, smoothFrenzy);
@@ -1221,6 +1433,20 @@ export function definePropBook(options: DefineExtraPropOptions): Attachment {
             fp: phase,
             dir,
             alphaMul: ptrFade,
+          });
+        }
+      }
+
+      // 3. State-driven turning sheets (calm single page vs fanned multi-page speed-skimming!)
+      if (ps?.active && bookStateW > 0.04 && sheets.length === 0) {
+        const count = skimW > 0.35 ? 3 : 1;
+        for (let i = 0; i < count; i++) {
+          const fp = (((ps.phase + i / count) % 1) + 1) % 1;
+          sheets.push({
+            key: `s${i}`,
+            fp,
+            dir: 1,
+            alphaMul: bookStateW,
           });
         }
       }
@@ -1559,19 +1785,58 @@ export function definePropMug(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "warm",
+      label: "Warming Hands",
+      description: "Cozy paws resting around the warm ceramic mug",
+      handGuide: { coupledLift: false },
+      petReaction: {
+        headPitch: 0.18,
+        headSway: 0.12,
+        bodyBounce: 0.06,
+        rhythmHz: 0.7,
+        faceCue: "cozy",
+        handDrive: 0.6,
+        handPattern: "hold",
+      },
+    },
+    {
+      id: "sip",
+      label: "Taking a Sip",
+      description: "Gently lifting the mug for a warm sip",
+      handGuide: { coupledLift: true },
+      petReaction: {
+        headPitch: 0.1,
+        headSway: 0.14,
+        bodyBounce: 0.08,
+        rhythmHz: 0.9,
+        faceCue: "cozy",
+        handDrive: 0.85,
+        handPattern: "hold",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0.04, y: 0.0, width: 0.82, height: 0.62 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
-      // Smoothly lift & hold the mug together with both paws across rapid typing/clicks (never snaps back to 0!)
-      const sipHold = active ? clamp(inp!.engageWeight, 0, 1) : 0;
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
+      const warmW = privacy <= 0.3 ? propStateWeight(ps, "warm") : 0;
+      const sipW = privacy <= 0.3 ? propStateWeight(ps, "sip") : 0;
+      // Smoothly lift & hold the mug together with both paws across rapid typing/clicks OR sip state!
+      const sipHold = Math.max(active ? clamp(inp!.engageWeight, 0, 1) : 0, sipW);
       const sipBob = Math.sin(context.time * 4.8) * 0.014 * sipHold;
       const sipLift = (sipHold * 0.18 + sipBob) * s;
       const sipTilt = -0.075 * sipHold - sipBob * 0.5;
@@ -1765,7 +2030,10 @@ export function definePropMug(options: DefineExtraPropOptions): Attachment {
 
       // 3 silky staggered S-curve steam wisps rising softly from the coffee
       const steamBoost =
-        1 + sipHold * 0.35 + (active ? clamp(inp!.typingEnergy, 0, 1) * 0.2 : 0);
+        1 +
+        sipHold * 0.38 +
+        warmW * 0.3 +
+        (active ? clamp(inp!.typingEnergy, 0, 1) * 0.2 : 0);
       for (let i = 0; i < 3; i++) {
         const cycle = (((context.time * 0.48 + i * 0.333) % 1) + 1) % 1;
         const fade =
@@ -1850,18 +2118,54 @@ export function definePropMic(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "standby",
+      label: "On Standby",
+      description: "Quiet attentive studio monitoring",
+      petReaction: {
+        headPitch: 0.12,
+        headSway: 0.08,
+        bodyBounce: 0.06,
+        rhythmHz: 0.8,
+        faceCue: "focused",
+        handDrive: 0.4,
+        handPattern: "hold",
+      },
+    },
+    {
+      id: "talking",
+      label: "Live Broadcast",
+      description: "Animated speaking into the studio microphone",
+      petReaction: {
+        headPitch: 0.08,
+        headSway: 0.34,
+        bodyBounce: 0.32,
+        rhythmHz: 2.4,
+        faceCue: "excited",
+        handDrive: 0.75,
+        handPattern: "hold",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0, y: -0.08, width: 0.68, height: 0.76 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
+      const ps = context.propState;
       const privacy = inp?.privacy ?? 0;
       const activeInput = Boolean(inp?.active && privacy <= 0.3);
+      const standbyW = privacy <= 0.3 ? propStateWeight(ps, "standby") : 0;
+      const talkingW = privacy <= 0.3 ? propStateWeight(ps, "talking") : 0;
       const audioLevel = privacy <= 0.3 ? (context.audio?.level ?? 0) : 0;
       const audioPulse = privacy <= 0.3 ? (context.audio?.pulse ?? 0) : 0;
       const keyPops = activeInput ? inp!.floatingKeys : [];
@@ -1874,13 +2178,21 @@ export function definePropMic(options: DefineExtraPropOptions): Attachment {
         activeInput && inp!.sincePointer < 0.52
           ? 1 - smoothstep(0.22, 0.52, inp!.sincePointer)
           : 0;
-      const inputEnergy = activeInput
-        ? clamp(
-            Math.max(typingEnergy, keyHighlight * 0.85, ptrBurst, ptrFade * 0.45),
-            0,
-            1,
-          )
-        : 0;
+      const stateTalkPulse =
+        ps?.active && talkingW > 0.05
+          ? (0.55 + 0.45 * Math.sin(ps.phase * Math.PI * 2)) * talkingW
+          : 0;
+      const inputEnergy = clamp(
+        Math.max(
+          activeInput
+            ? Math.max(typingEnergy, keyHighlight * 0.85, ptrBurst, ptrFade * 0.45)
+            : 0,
+          stateTalkPulse * 0.85,
+          standbyW * (0.18 + 0.14 * Math.sin((ps?.phase ?? 0) * Math.PI * 2)),
+        ),
+        0,
+        1,
+      );
       const frenzy = activeInput
         ? clamp(
             Math.max(
@@ -2214,6 +2526,17 @@ export function definePropMic(options: DefineExtraPropOptions): Attachment {
             }
           }
         }
+        // State-driven broadcast waves when in "talking" state
+        if (ps?.active && talkingW > 0.05 && wavePhases.length === 0) {
+          for (let wi = 0; wi < 2; wi++) {
+            const p = (((ps.phase * 0.75 + wi * 0.5) % 1) + 1) % 1;
+            wavePhases.push({
+              id: `s${wi}`,
+              p,
+              strength: clamp(talkingW * 0.95, 0.25, 1),
+            });
+          }
+        }
 
         for (const w of wavePhases) {
           const attack = Math.sin(clamp(w.p / 0.16, 0, 1) * Math.PI * 0.5);
@@ -2308,17 +2631,55 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "calm",
+      label: "Mindful Knock",
+      description: "Peaceful rhythmic wooden fish knocks",
+      petReaction: {
+        headPitch: 0.18,
+        headSway: 0.2,
+        bodyBounce: 0.18,
+        rhythmHz: 1.2,
+        faceCue: "cozy",
+        handDrive: 0.65,
+        handPattern: "tap-right",
+      },
+    },
+    {
+      id: "frenzy",
+      label: "Merit Frenzy",
+      description: "Blazing high-speed merit knocking",
+      petReaction: {
+        headPitch: 0.32,
+        headSway: 0.36,
+        bodyBounce: 0.56,
+        rhythmHz: 4.4,
+        faceCue: "strain",
+        handDrive: 1.0,
+        handPattern: "tap-right",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: -0.02, y: -0.04, width: 1.06, height: 0.64 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
+      const calmW = privacy <= 0.3 ? propStateWeight(ps, "calm") : 0;
+      const frenzyStateW = privacy <= 0.3 ? propStateWeight(ps, "frenzy") : 0;
+      const knockStateW = clamp(calmW + frenzyStateW, 0, 1);
       const keyPops = active ? inp!.floatingKeys : [];
       const typingEnergy = active ? clamp(inp!.typingEnergy, 0, 1) : 0;
       const ptrBurst = active
@@ -2328,23 +2689,27 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
         active && inp!.sincePointer < 0.52
           ? 1 - smoothstep(0.22, 0.52, inp!.sincePointer)
           : 0;
-      const frenzy = active
-        ? clamp(
-            Math.max(
-              typingEnergy,
-              Math.max(0, keyPops.length - 1) * 0.25,
-              ptrBurst * 0.85,
-              ptrFade * 0.35,
-            ),
-            0,
-            1,
-          )
-        : 0;
+      const frenzy = clamp(
+        Math.max(
+          active
+            ? Math.max(
+                typingEnergy,
+                Math.max(0, keyPops.length - 1) * 0.25,
+                ptrBurst * 0.85,
+                ptrFade * 0.35,
+              )
+            : 0,
+          frenzyStateW * 0.95 + calmW * 0.14,
+        ),
+        0,
+        1,
+      );
       const smoothFrenzy = frenzy * frenzy * (3 - 2 * frenzy);
 
       // Continuous phase-locked pointer knock cycle (3.4 Hz on move, double-time 6.8 Hz on click — zero freeze!)
       const ptrP0 = (((context.time * 3.4) % 1) + 1) % 1;
       const ptrP1 = (ptrP0 + 0.5) % 1;
+      const stateP = ps?.active ? (((ps.phase % 1) + 1) % 1) : 0;
 
       // Linear superposition of damped elastic squash-and-stretch across recent knocks (never resets to 0!)
       let bounce = 0;
@@ -2364,6 +2729,13 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
             ptrFade *
             clamp(ptrBurst * 1.5, 0, 1);
         }
+      } else if (ps?.active && knockStateW > 0.04 && keyPops.length === 0) {
+        const aState = stateP / lerp(1.4, 4.0, frenzyStateW);
+        bounce +=
+          Math.exp(-aState * 11) *
+          Math.sin(aState * 28) *
+          knockStateW *
+          lerp(0.75, 1.15, frenzyStateW);
       }
       bounce = clamp(bounce, -0.95, 1.25);
       const squashX = 1 + bounce * 0.1;
@@ -2444,6 +2816,10 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
           );
         }
         strikeSwing = Math.max(strikeSwing, ptrStrike * ptrFade);
+      }
+      if (ps?.active && knockStateW > 0.04 && strikeSwing < 0.05) {
+        const stateStrike = strikeEnv(stateP, lerp(0.45, 0.72, frenzyStateW));
+        strikeSwing = Math.max(strikeSwing, stateStrike * knockStateW);
       }
       const pivotX = 0.56 * s;
       const pivotY = -0.15 * s;
@@ -2676,6 +3052,17 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
           ripples.push({ id: `p${i}`, p, strength: ptrFade });
         }
       }
+      if (ps?.active && knockStateW > 0.04 && ripples.length === 0) {
+        const count = frenzyStateW > 0.35 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const p = (((ps.phase + i * 0.5) % 1) + 1) % 1;
+          ripples.push({
+            id: `s${i}`,
+            p,
+            strength: knockStateW * lerp(0.72, 1.0, frenzyStateW),
+          });
+        }
+      }
       for (const rip of ripples) {
         const rp = rip.p;
         const rEase = 1 - Math.pow(1 - rp, 3);
@@ -2725,8 +3112,15 @@ export function definePropMuyu(options: DefineExtraPropOptions): Attachment {
       }
 
       // Sculpted 3D floating `+1` merit pills (clean geometric `+` and balanced typographic `1`)
-      if (active && inp!.floatingKeys.length) {
-        for (const fk of inp!.floatingKeys) {
+      const myLivePops = active ? inp!.floatingKeys : [];
+      const myPops =
+        myLivePops.length > 0
+          ? myLivePops
+          : privacy <= 0.3
+            ? synthesizeExtraPops(ps, knockStateW, 1, lerp(0.95, 2.8, frenzyStateW))
+            : [];
+      if (myPops.length) {
+        for (const fk of myPops) {
           const u = clamp(fk.progress, 0, 1);
           const alpha =
             u < 0.09
@@ -2845,30 +3239,73 @@ export function definePropCamera(options: DefineExtraPropOptions): Attachment {
     },
   };
 
+  const states: PropStateSpec[] = [
+    {
+      id: "aim",
+      label: "Framing Shot",
+      description: "Raising the camera to frame a photo",
+      handGuide: { coupledLift: true },
+      petReaction: {
+        headPitch: -0.06,
+        headSway: 0.14,
+        bodyBounce: 0.06,
+        rhythmHz: 0.65,
+        faceCue: "focused",
+        handDrive: 0.6,
+        handPattern: "hold",
+      },
+    },
+    {
+      id: "burst",
+      label: "Rapid Burst",
+      description: "Continuous rapid shutter bursts with flash",
+      handGuide: { coupledLift: true },
+      petReaction: {
+        headPitch: -0.04,
+        headSway: 0.22,
+        bodyBounce: 0.32,
+        rhythmHz: 2.8,
+        faceCue: "excited",
+        handDrive: 1.0,
+        handPattern: "tap-right",
+      },
+    },
+  ];
+
   return {
     id,
     mount,
     slot: options.slot ?? "stage.under-hands",
     handGuide,
+    states,
+    hitArea: { x: 0, y: 0.0, width: 1.08, height: 0.62 },
     parameters: { size: { min: 0.75, max: 1.25, default: 1 } },
     sample(context, parameters): (Shape & { slot?: string })[] {
       const s = clamp(parameters.size ?? 1, 0.75, 1.25);
       const inkToken = options.accent ?? "ink";
       const inp = context.input;
-      const active = Boolean(inp?.active && inp.privacy <= 0.3);
-      const lift = active ? clamp(inp!.engageWeight, 0, 1) : 0;
+      const ps = context.propState;
+      const privacy = inp?.privacy ?? 0;
+      const active = Boolean(inp?.active && privacy <= 0.3);
+      const aimW = privacy <= 0.3 ? propStateWeight(ps, "aim") : 0;
+      const burstW = privacy <= 0.3 ? propStateWeight(ps, "burst") : 0;
+      const camLiftStateW = clamp(aimW + burstW, 0, 1);
+      const lift = Math.max(active ? clamp(inp!.engageWeight, 0, 1) : 0, camLiftStateW);
       const keyPops = active ? inp!.floatingKeys : [];
       const clickLevel = active
         ? Math.max(inp!.pointerLeft, inp!.pointerRight)
         : 0;
       const clickFlash = clickLevel > 0.2;
-      const frenzy = active
-        ? clamp(
-            Math.max(inp!.typingEnergy, Math.max(0, keyPops.length - 1) * 0.25),
-            0,
-            1,
-          )
-        : 0;
+      const frenzy = clamp(
+        Math.max(
+          active
+            ? Math.max(inp!.typingEnergy, Math.max(0, keyPops.length - 1) * 0.25)
+            : 0,
+          burstW * 0.9,
+        ),
+        0,
+        1,
+      );
       const smoothFrenzy = frenzy * frenzy * (3 - 2 * frenzy);
 
       // Shutter depresses & iris pinches briskly per shot across rapid bursts (never cut off!)
@@ -2886,6 +3323,14 @@ export function definePropCamera(options: DefineExtraPropOptions): Attachment {
         const iDur = shutterDur + 0.02;
         if (sAge >= 0 && sAge < iDur) {
           irisPinch = Math.max(irisPinch, Math.sin((sAge / iDur) * Math.PI));
+        }
+      }
+      if (ps?.active && burstW > 0.05) {
+        const bp = (((ps.phase % 1) + 1) % 1);
+        if (bp < 0.36) {
+          const sVal = Math.sin((bp / 0.36) * Math.PI) * burstW;
+          shutterDown = Math.max(shutterDown, sVal);
+          irisPinch = Math.max(irisPinch, sVal);
         }
       }
       const irisScale = 1 - irisPinch * 0.48;
@@ -3214,6 +3659,17 @@ export function definePropCamera(options: DefineExtraPropOptions): Attachment {
           fp: clamp((1 - clickLevel) * 0.55 + 0.14, 0.12, 0.82),
           jitter: 0,
         });
+      }
+      if (ps?.active && burstW > 0.05 && flashes.length === 0) {
+        const bp = (((ps.phase % 1) + 1) % 1);
+        const shotIdx = Math.floor(ps.phase);
+        if (bp < 0.72) {
+          flashes.push({
+            id: "s0",
+            fp: bp / 0.72,
+            jitter: ((shotIdx % 3) - 1) * 0.014 * s,
+          });
+        }
       }
 
       for (const fl of flashes) {

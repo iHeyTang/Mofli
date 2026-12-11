@@ -2,7 +2,7 @@
 
 [GitHub](https://github.com/iHeyTang/Mofli) · [Issues](https://github.com/iHeyTang/Mofli/issues)
 
-Mofli 的资源协议、校验、时钟、注册、绑定和 SVG 渲染。默认入口不读取 DOM，浏览器能力位于 `@mofli/core/browser`。运行时无外部依赖。
+Mofli 的资源协议、校验、时钟、注册、绑定、纯 JSON 创作协议（`CreatureBundle`、`DeclarativeAttachmentData`、`MOFLI_JSON_SCHEMAS`）、动态道具状态、瞬态矢量特效、多宠协同与 SVG 渲染。默认入口不读取 DOM，浏览器能力位于 `@mofli/core/browser`。运行时无外部依赖。
 
 ## 使用 SDK
 

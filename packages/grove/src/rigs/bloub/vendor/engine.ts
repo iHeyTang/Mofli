@@ -471,7 +471,7 @@ export class BotEngine {
     if (STATE_BY_ID.get(id)?.blinkIn) this.blinkAt = now
   }
 
-  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction; petting?: number; pettingX?: number; sleepiness?: number; audioLevel?: number; audioPulse?: number }): BotFrame {
+  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction; petting?: number; pettingX?: number; sleepiness?: number; audioLevel?: number; audioPulse?: number; propReaction?: { active: boolean; headPitch: number; headSway: number; bodyBounce: number; phase: number; faceWeights: { focused: number; excited: number; cozy: number; strain: number } }; bodyPhysics?: { active: boolean; offsetX: number; offsetY: number; rollDeg: number; squash: number; contactX: number; contactY: number; contactDepth: number; contacts?: readonly { nx: number; ny: number; depth: number }[] } }): BotFrame {
     const response = headReaction(interaction?.click, interaction?.reaction ?? -1, false);
     const R = this.scale
     const def = STATE_BY_ID.get(this.cur)!
@@ -514,17 +514,30 @@ export class BotEngine {
     const life = liveliness(now, { wander: alive ? look.wander : 0, blink: alive })
 
     // Companion head gestures remain readable while following the pointer.
+    // Mirror cuddle-lean toward the left whenever the pet is looking toward a left-side partner.
+    const leanMirror =
+      this.cur === "cuddle-lean" && interaction && interaction.attention > 0.05 && interaction.look.x < -0.02
+        ? (() => {
+            const u = clamp((-interaction.look.x - 0.02) / 0.14);
+            const a = clamp(interaction.attention / 0.25);
+            return u * u * (3 - 2 * u) * a;
+          })()
+        : 0;
+    const leanSign = 1 - 2 * leanMirror;
+    const poseYaw = pose.gaze.yaw * leanSign;
+    const poseRoll = pose.gaze.roll * leanSign;
+    const poseOffX = pose.offX * leanSign;
     const gazeMix = def.expressionFace ? look.mix * .55 : look.mix;
     const gaze = {
       // Les deux visees REMPLACENT celles de la pose au lieu de s'y ajouter (voir
       // `Look`), et le tour se retranche en chemin. La derive s'ajoute APRES le
       // melange, sinon la cible l'annulerait en meme temps que la pose — or elle
       // doit survivre a une tete tournee sans pointeur.
-      yaw: lerp(pose.gaze.yaw, look.yaw, gazeMix) + life.dYaw - look.spin,
+      yaw: lerp(poseYaw, look.yaw, gazeMix) + life.dYaw - look.spin,
       pitch: lerp(pose.gaze.pitch, look.pitch, gazeMix) + life.dPitch,
       // le roulis, lui, ne suit rien : la tete du bot est penchee de -13deg dans
       // la video, et la faire rouler avec le curseur casse cette signature
-      roll: pose.gaze.roll + life.dRoll
+      roll: poseRoll + life.dRoll
     }
 
     gaze.yaw += response.yaw;
@@ -534,6 +547,9 @@ export class BotEngine {
     const sleepiness = interaction?.sleepiness ?? 0;
     const audioLevel = interaction?.audioLevel ?? 0;
     const audioPulse = interaction?.audioPulse ?? 0;
+    const propReaction = interaction?.propReaction;
+    const propWake = propReaction?.active ? clamp(1 - sleepiness * 1.25) : 0;
+    const propTheta = propReaction?.active ? propReaction.phase * Math.PI * 2 : 0;
     if (petting > 0.001) {
       gaze.roll += (interaction?.pettingX ?? 0) * 8 * petting;
       gaze.pitch += 6 * petting;
@@ -546,20 +562,65 @@ export class BotEngine {
       gaze.pitch += Math.sin(now * 10.5) * audioLevel * 6.5;
       gaze.roll += Math.sin(now * 5.2) * audioLevel * 3.8;
     }
+    if (propReaction && propWake > 0.001) {
+      gaze.pitch -=
+        propReaction.headPitch *
+        12 *
+        (1 - (interaction?.attention ?? 0) * 0.45) *
+        propWake;
+      gaze.yaw += Math.sin(propTheta * 0.5) * propReaction.headSway * 13 * propWake;
+      gaze.roll += Math.sin(propTheta * 0.5) * propReaction.headSway * 6.5 * propWake;
+    }
+    const bodyPhysics = interaction?.bodyPhysics;
+    const activeContacts = bodyPhysics?.active
+      ? bodyPhysics.contacts && bodyPhysics.contacts.length > 0
+        ? bodyPhysics.contacts
+        : bodyPhysics.contactDepth > 0.002
+          ? [{ nx: bodyPhysics.contactX, ny: bodyPhysics.contactY, depth: bodyPhysics.contactDepth }]
+          : []
+      : [];
+    let maxContactDepth = 0;
+    let netContactX = 0;
+    for (const c of activeContacts) {
+      if (c.depth > maxContactDepth) maxContactDepth = c.depth;
+      netContactX += c.nx * c.depth;
+    }
+    if (bodyPhysics?.active) {
+      gaze.roll += bodyPhysics.rollDeg;
+      if (maxContactDepth > 0.002) {
+        gaze.roll += clamp(-netContactX, -1.2, 1.2) * 8.5;
+      }
+    }
     // clignement declenche par le changement d'etat, en plus du calendrier
     const forced = clamp((now - this.blinkAt) / 0.2)
     const forcedLid = forced < 1 ? Math.abs(forced * 2 - 1) : 1
     let lid = Math.min(life.lid, forcedLid, response.lid)
+    if (maxContactDepth > 0.25) {
+      lid = Math.min(lid, Math.max(0.42, 1 - (maxContactDepth - 0.25) * 0.52));
+    }
     if (sleepiness > 0.001) {
       lid = Math.min(lid, Math.max(0.08, 1 - sleepiness * 0.9));
     }
+    if (propReaction && propWake > 0.001) {
+      const f = propReaction.faceWeights.focused * propWake;
+      const st = propReaction.faceWeights.strain * propWake;
+      if (f > 0.01) lid = Math.min(lid, 1 - f * 0.14);
+      if (st > 0.01) lid = Math.min(lid, 1 - st * 0.24);
+    }
 
-    const offX = pose.offX + life.driftX
+    let offX = poseOffX + life.driftX
     let offY = pose.offY + life.driftY + response.lift
     if (petting > 0.001) offY -= petting * 0.032;
     if (sleepiness > 0.001) offY += sleepiness * 0.055;
     if (audioLevel > 0.001 || audioPulse > 0.001) {
       offY -= (audioLevel * 0.055 + audioPulse * 0.05) * (0.5 + 0.5 * Math.sin(now * 13));
+    }
+    if (propReaction && propWake > 0.001) {
+      offY -= Math.abs(Math.sin(propTheta)) * propReaction.bodyBounce * 0.068 * propWake;
+    }
+    if (bodyPhysics?.active) {
+      offX += bodyPhysics.offsetX;
+      offY += bodyPhysics.offsetY;
     }
 
     // --- corps ------------------------------------------------------------
@@ -574,6 +635,16 @@ export class BotEngine {
     if (audioLevel > 0.001 || audioPulse > 0.001) {
       squash -= (audioLevel * 0.06 + audioPulse * 0.055) * Math.sin(now * 13);
     }
+    if (propReaction && propWake > 0.001) {
+      squash += Math.cos(propTheta * 2) * propReaction.bodyBounce * 0.052 * propWake;
+      squash +=
+        (propReaction.faceWeights.strain * 0.028 -
+          propReaction.faceWeights.excited * 0.018) *
+        propWake;
+    }
+    if (bodyPhysics?.active) {
+      squash += bodyPhysics.squash;
+    }
     const sil: Silhouette = {
       ...pose.sil,
       cx: pose.sil.cx + offX,
@@ -585,6 +656,42 @@ export class BotEngine {
     if (expr?.character && (pose.headProjection ?? 0)>0) {
       const projected = projectHead(sil.radii,gaze,expr.character==='steady'?.72:expr.character==='mellow'?.58:.62);
       sil.radii = sil.radii.map((r,i)=>lerp(r,projected[i]!,pose.headProjection!));
+    }
+    // Multi-directional soft-body polar indentation & volume-conserving bulge (supports multi-pet sandwich squish!)
+    if (activeContacts.length > 0 && maxContactDepth > 0.002) {
+      const cr = Math.cos(-sil.rot);
+      const sr = Math.sin(-sil.rot);
+      const localContacts: { ux: number; uy: number; depth: number }[] = [];
+      for (const c of activeContacts) {
+        if (c.depth <= 0.002) continue;
+        const lnx = c.nx * cr - c.ny * sr;
+        const lny = c.nx * sr + c.ny * cr;
+        const nLen = Math.hypot(lnx, lny);
+        if (nLen > 1e-4) {
+          localContacts.push({ ux: lnx / nLen, uy: lny / nLen, depth: c.depth });
+        }
+      }
+      if (localContacts.length > 0) {
+        const n = sil.radii.length;
+        const deformed = new Array<number>(n);
+        for (let i = 0; i < n; i++) {
+          const theta = (i / n) * Math.PI * 2;
+          const ct = Math.cos(theta);
+          const st = Math.sin(theta);
+          let delta = 0;
+          for (const lc of localContacts) {
+            const align = ct * lc.ux + st * lc.uy;
+            const rawP = clamp((align - 0.04) / 0.9);
+            const press = rawP * rawP * (3 - 2 * rawP);
+            const indent = lc.depth * 0.42 * Math.pow(press, 1.05);
+            const perp = Math.max(0, 1 - align * align);
+            const bulge = lc.depth * 0.22 * Math.pow(perp, 1.3);
+            delta += bulge - indent;
+          }
+          deformed[i] = sil.radii[i]! * clamp(1 + delta, 0.48, 1.38);
+        }
+        sil.radii = deformed;
+      }
     }
     const bodyPath = closedPath(toPoints(sil, R, this.pts))
 
@@ -603,10 +710,15 @@ export class BotEngine {
         if (e.depth <= 0.02) continue
         const cfg = pose.eyes[i]!
         const fit = bodyRadius(e.x, e.y)
+        const prFocused = propReaction ? propReaction.faceWeights.focused * propWake : 0;
+        const prExcited = propReaction ? propReaction.faceWeights.excited * propWake : 0;
+        const prCozy = propReaction ? propReaction.faceWeights.cozy * propWake : 0;
+        const prStrain = propReaction ? propReaction.faceWeights.strain * propWake : 0;
+        const propTilt = (i === 0 ? 1 : -1) * (prFocused * 5.5 + prStrain * 12 - prExcited * 4);
         // Inclinaison propre de l'oeil : on compose le repere tangent avec une
         // rotation dans le plan de l'oeil (Basis x Rot). C'est ce qui permet des
         // inclinaisons en miroir entre les deux yeux.
-        const phi = ((cfg.tilt ?? 0) * Math.PI) / 180
+        const phi = (((cfg.tilt ?? 0) + propTilt) * Math.PI) / 180
         const cp = Math.cos(phi)
         const sp = Math.sin(phi)
         const ax = e.a * cp + e.c * sp
@@ -617,19 +729,46 @@ export class BotEngine {
         // a l'ecran, pas le long de l'axe de la gelule.
         const k = blinkScale(Math.min(lid, cfg.open)) * (i === 0 ? 1-tap*.9 : 1)
         const petArc = petting > 0.22 ? Math.min(1, (petting - 0.22) / 0.5) : 0;
-        const effBend = petArc > 0 && !cfg.eyeHeart ? Math.max(cfg.bend ?? 0, 0.24 * petArc) : cfg.bend;
-        const effCurveWeight = petArc > 0 && !cfg.eyeHeart ? Math.max(cfg.curveWeight ?? (cfg.bend ? 1 : 0), petArc) : cfg.curveWeight;
-        const effH = petArc > 0 ? lerp(cfg.h, Math.max(cfg.h * 0.56, 0.14), petArc) : cfg.h;
+        const smileArc = Math.max(petArc, prCozy * 0.88);
+        const isSocket = Boolean(expr?.socket);
+        const smileTargetW = isSocket ? Math.max(cfg.w * 1.15, 0.34) : Math.max(cfg.w * 1.45, 0.24);
+        const smileTargetBend = isSocket ? 0.11 : 0.105;
+        const effBend = smileArc > 0 && !cfg.eyeHeart ? Math.max(cfg.bend ?? 0, smileTargetBend * smileArc) : cfg.bend;
+        const effCurveWeight = smileArc > 0 && !cfg.eyeHeart ? Math.max(cfg.curveWeight ?? (cfg.bend ? 1 : 0), smileArc) : cfg.curveWeight;
+        const baseH = smileArc > 0 && !cfg.eyeHeart ? lerp(cfg.h, 0.095, smileArc) : cfg.h;
+        const effH =
+          prExcited > 0.001 || prStrain > 0.001 || prFocused > 0.001
+            ? Math.max(0.11, Math.min(0.65, baseH * (1 + prExcited * 0.14 - prStrain * 0.14 - prFocused * 0.05)))
+            : baseH;
+        const baseW = smileArc > 0 && !cfg.eyeHeart ? lerp(cfg.w, smileTargetW, smileArc) : cfg.w;
+        const effW =
+          prExcited > 0.001 || prStrain > 0.001
+            ? Math.max(0.08, Math.min(0.6, baseW * (1 + prExcited * 0.1 + prStrain * 0.08)))
+            : baseW;
+        const effLid =
+          cfg.lid
+            ? smileArc > 0 && !cfg.eyeHeart
+              ? blendEyeComponent(
+                  cfg.lid,
+                  resolveEyeComponent({ w: smileTargetW, h: 0.095, bend: smileTargetBend }, isSocket),
+                  smileArc,
+                )
+              : cfg.lid
+            : undefined;
+        const effPupilAlpha =
+          smileArc > 0 && !cfg.eyeHeart
+            ? (cfg.pupilAlpha ?? 1) * (1 - clamp((smileArc - 0.12) / 0.55))
+            : cfg.pupilAlpha;
         eyes.push({
-          ...(cfg.lid && petArc === 0 ? {lid:cfg.lid} : {}),
-          ...(expr?.character ? {geometry:{w:cfg.w*R,h:effH*R,bend:(effBend??0)*R,curve:effCurveWeight??(effBend?1:0),heart:cfg.eyeHeart??0}} : {}),
+          ...(effLid ? {lid:effLid} : {}),
+          ...(expr?.character ? {geometry:{w:effW*R,h:effH*R,bend:(effBend??0)*R,curve:effCurveWeight??(effBend?1:0),heart:cfg.eyeHeart??0}} : {}),
           ...(cfg.pupil !== undefined && cfg.pupil !== 1 ? {pupil:cfg.pupil} : {}),
-          ...(cfg.pupilAlpha !== undefined && cfg.pupilAlpha !== 1 ? {pupilAlpha:cfg.pupilAlpha} : {}),
+          ...(effPupilAlpha !== undefined && effPupilAlpha !== 1 ? {pupilAlpha:effPupilAlpha} : {}),
           ...(cfg.pupilX ? {pupilX:cfg.pupilX} : {}),
           ...(cfg.pupilY ? {pupilY:cfg.pupilY} : {}),
           ...(cfg.heart ? {heart:cfg.heart} : {}),
           ...(effBend || cfg.eyeHeart ? {curved:true} : {}),
-          d: cfg.eyeHeart ? pupilPath(0,0,cfg.w*R/2,cfg.h*R/2,cfg.eyeHeart) : effBend ? roundedEye(cfg.w*R,effH*R,effBend*R) : capsulePath(cfg.w * R, effH * R),
+          d: cfg.eyeHeart ? pupilPath(0,0,effW*R/2,effH*R/2,cfg.eyeHeart) : effBend ? roundedEye(effW*R,effH*R,effBend*R) : capsulePath(effW * R, effH * R),
           matrix: `matrix(${r2(ax)},${r2(ay * k)},${r2(cx2)},${r2(cy2 * k)},${r2(e.x * fit + (offX + decalage.x) * R)},${r2(e.y * fit + (offY + decalage.y) * R)})`,
           alpha: pose.eyeAlpha * clamp(e.depth / 0.12)
         })

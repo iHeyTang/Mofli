@@ -1,4 +1,10 @@
-import type { MountFrames, SemanticIntent, Shape, AudioSignal } from "@mofli/core";
+import type {
+  MountFrames,
+  SemanticIntent,
+  Shape,
+  AudioSignal,
+  ResolvedPropReaction,
+} from "@mofli/core";
 import type { StateId } from "./vendor/states.js";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -49,6 +55,7 @@ export function renderCompanionLifeCues(input: {
   bodyWidth: number;
   bodyHeight: number;
   suppressDozeZ?: boolean;
+  propReaction?: ResolvedPropReaction;
 }): Shape[] {
   const {
     time,
@@ -62,6 +69,7 @@ export function renderCompanionLifeCues(input: {
     bodyWidth,
     bodyHeight,
     suppressDozeZ = false,
+    propReaction,
   } = input;
   const out: Shape[] = [];
   const crown = mounts?.["head.crown"]?.matrix;
@@ -211,6 +219,63 @@ export function renderCompanionLifeCues(input: {
           },
         },
       );
+    }
+  }
+
+  // 4. High-energy prop state focus / excitement spark ticks above temple
+  if (propReaction?.active && sleepiness < 0.4) {
+    const burst = clamp(
+      propReaction.faceWeights.strain * 1.0 +
+        propReaction.faceWeights.excited * 0.82 -
+        0.38,
+      0,
+      1,
+    );
+    if (burst > 0.04) {
+      const theta = propReaction.phase * Math.PI * 2;
+      const anchorX = rx + 6;
+      const anchorY = ry - 12;
+      const angles = [-1.05, -0.62, -0.18];
+      for (let i = 0; i < angles.length; i++) {
+        const ang = angles[i]!;
+        const pulse = 0.52 + 0.48 * Math.sin(theta * 2 + i * 0.95);
+        const r0 = 7 + pulse * 4.5;
+        const r1 = r0 + (7 + burst * 6.5) * (0.7 + 0.3 * pulse);
+        const x0 = r2(anchorX + Math.cos(ang) * r0);
+        const y0 = r2(anchorY + Math.sin(ang) * r0);
+        const x1 = r2(anchorX + Math.cos(ang) * r1);
+        const y1 = r2(anchorY + Math.sin(ang) * r1);
+        const d = `M ${x0} ${y0} L ${x1} ${y1}`;
+        const alpha = r2(clamp(burst * (0.65 + 0.35 * pulse), 0, 0.95));
+        out.push(
+          {
+            id: `life-prop-spark-halo-${i}`,
+            kind: "path",
+            surface: "none",
+            attrs: {
+              d,
+              fill: "none",
+              stroke: paper,
+              "stroke-width": 4.8,
+              "stroke-linecap": "round",
+              opacity: r2(alpha * 0.94),
+            },
+          },
+          {
+            id: `life-prop-spark-${i}`,
+            kind: "path",
+            surface: "none",
+            attrs: {
+              d,
+              fill: "none",
+              stroke: ink,
+              "stroke-width": 2.2,
+              "stroke-linecap": "round",
+              opacity: alpha,
+            },
+          },
+        );
+      }
     }
   }
 

@@ -2,6 +2,7 @@ import { AccessoryCard } from "./accessory-card.js";
 import { CreatePet } from "./create-pet.js";
 import { Fragment, useState, useEffect, useRef } from "react";
 import { Chip, Tabs, Select, Label, ListBox } from "@heroui/react";
+import type { CueKind } from "@mofli/core";
 import {
   RotateCcw,
   Play,
@@ -28,9 +29,14 @@ import {
 import {
   catalog,
   parts,
+  sourceSkinIds,
   characterPresets,
+  createCharacterPetConfig,
+  declarativeShapeOptions,
+  validateBloubDesign,
   presetNames,
   accessoryLabel,
+  propStateLabel,
 } from "./catalog.js";
 import { exportFrameSvg } from "./files.js";
 import {
@@ -75,7 +81,14 @@ const materialNames: Record<string, string> = {
 function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
   const m = useModel();
   const [selectedTab, setTab] = useState<"skins" | "parts">("skins");
+  const [libraryFilter, setLibraryFilter] = useState<
+    "all" | "base" | "species" | "style"
+  >("all");
   const tab = mode ?? selectedTab;
+  const shapeSpecKey = (skin: { design?: unknown }) =>
+    JSON.stringify(
+      (skin.design as { shapeSpec?: unknown } | undefined)?.shapeSpec ?? "",
+    );
   const availablePresets = characterPresets
     .map((preset) => {
       const entry = catalog.find((c) =>
@@ -89,15 +102,12 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
         attachment: parts.find((p) => p.attachment.id === ref.type)?.attachment,
       }));
       if (!entry || !baseSkin || resolved.some((r) => !r.attachment)) return null;
-      const skin = {
-        ...baseSkin,
-        colors: { ...baseSkin.colors, ...(preset.colors ?? {}) },
-        variants: { ...(baseSkin.variants ?? {}), ...(preset.variants ?? {}) },
-      };
+      const presetConfig = createCharacterPetConfig(preset);
       return {
         preset,
         rig: entry.rig,
-        skin,
+        skin: presetConfig.skin,
+        rigConfig: presetConfig.rigConfig,
         attachments: resolved as {
           id: string;
           parameters?: Record<string, number>;
@@ -107,12 +117,103 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
+  const customSkins = m.entry.skins.filter((s) => !sourceSkinIds.has(s.id));
+  const starterSkins = m.entry.skins.filter((s) => sourceSkinIds.has(s.id));
+  const speciesPresets = availablePresets.filter((item) =>
+    Boolean(item.preset.design),
+  );
+  const stylePresets = availablePresets.filter((item) => !item.preset.design);
   const currentSignature = [
     m.skin.id,
     (m.skin.colors.body ?? "").toLowerCase(),
     m.skin.variants?.material ?? "matte",
+    shapeSpecKey(m.skin),
     ...m.attachments.map((a) => a.type).sort(),
   ].join("|");
+  const currentMatchesPreset = availablePresets.some(({ preset, skin }) => {
+    const sig = [
+      skin.id,
+      (skin.colors.body ?? "").toLowerCase(),
+      skin.variants?.material ?? "matte",
+      shapeSpecKey(skin),
+      ...preset.attachments.map((a) => a.type).sort(),
+    ].join("|");
+    return currentSignature === sig;
+  });
+
+  const showBases = libraryFilter === "all" || libraryFilter === "base";
+  const showSpecies = libraryFilter === "all" || libraryFilter === "species";
+  const showStyles = libraryFilter === "all" || libraryFilter === "style";
+
+  const renderSkinTile = (skin: (typeof m.entry.skins)[number]) => {
+    const active =
+      m.skin.id === skin.id &&
+      !currentMatchesPreset &&
+      (m.attachments.length === 0 || !sourceSkinIds.has(skin.id));
+    return (
+      <button
+        type="button"
+        className="preset-tile"
+        key={skin.id}
+        data-skin={skin.id}
+        aria-pressed={active}
+        onClick={() => m.choose(skin)}
+      >
+        <Thumbnail
+          rig={m.entry.rig}
+          skin={skin}
+          config={
+            skin.id === "bloub-reference" && !skin.rigConfig?.customFace
+              ? { customFace: 1, faceYaw: 0, facePitch: 0, faceRoll: 0 }
+              : skin.rigConfig
+          }
+          pose={{ state: 0 }}
+        />
+        <strong>{skin.name}</strong>
+        {active && <Check size={12} aria-hidden="true" />}
+      </button>
+    );
+  };
+
+  const renderPresetTile = ({
+    preset,
+    rig,
+    skin,
+    rigConfig,
+    attachments,
+  }: (typeof availablePresets)[number]) => {
+    const mat = skin.variants?.material ?? "matte";
+    const sig = [
+      skin.id,
+      (skin.colors.body ?? "").toLowerCase(),
+      mat,
+      shapeSpecKey(skin),
+      ...preset.attachments.map((a) => a.type).sort(),
+    ].join("|");
+    const active = currentSignature === sig;
+    const label = presetNames[preset.id] ?? preset.name;
+    return (
+      <button
+        type="button"
+        key={preset.id}
+        className="preset-tile"
+        data-preset={preset.id}
+        aria-pressed={active}
+        title={`${label} · ${materialNames[mat] ?? mat}`}
+        onClick={() => m.applyPreset(preset)}
+      >
+        <Thumbnail
+          rig={rig}
+          skin={skin}
+          config={rigConfig}
+          pose={{ state: 0, expression: -1 }}
+          attachments={attachments}
+        />
+        <strong>{label}</strong>
+        {active && <Check size={12} aria-hidden="true" />}
+      </button>
+    );
+  };
 
   return (
     <>
@@ -177,10 +278,6 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
               </Select.Popover>
             </Select>
           )}
-          <div className="section-caption">
-            基础形象
-            <span>{m.entry.skins.length.toString().padStart(2, "0")}</span>
-          </div>
           <select
             id="skin-select"
             className="sr-only"
@@ -201,81 +298,49 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
               </option>
             ))}
           </select>
-          <div className="skin-list">
-            {m.entry.skins.map((skin, i) => (
-              <button
-                className="skin-tile"
-                key={skin.id}
-                aria-pressed={m.skin.id === skin.id}
-                onClick={() => m.choose(skin)}
+          <section className="unified-library-section" aria-label="形象库">
+            <div className="section-caption preset-heading">
+              <span>形象库</span>
+              <Action
+                id="shuffle-character"
+                title="随机生成形象"
+                onPress={() => m.shuffleCharacter()}
               >
-                <Thumbnail rig={m.entry.rig} skin={skin} pose={{ state: 0 }} />
-                <span>
-                  <strong>{skin.name}</strong>
-                  <small>
-                    {skin.design
-                      ? "独立轮廓 · 专属五官"
-                      : m.entry.name + " / 原型"}
-                  </small>
-                </span>
-                {m.skin.id === skin.id ? (
-                  <Check size={14} />
-                ) : (
-                  <span className="tile-number">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-          {availablePresets.length > 0 && (
-            <section className="preset-section" aria-label="形象预设">
-              <div className="section-caption preset-heading">
-                <span>形象预设</span>
-                <Action
-                  id="shuffle-character"
-                  title="随机生成形象"
-                  onPress={() => m.shuffleCharacter()}
+                <Shuffle size={12} />
+                随机
+              </Action>
+            </div>
+            <div
+              className="library-filter-bar"
+              role="group"
+              aria-label="形象分类"
+            >
+              {(
+                [
+                  ["all", "全部"],
+                  ["base", "素体"],
+                  ["species", "创意造型"],
+                  ["style", "风格穿搭"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="library-filter-pill"
+                  aria-pressed={libraryFilter === id}
+                  onClick={() => setLibraryFilter(id)}
                 >
-                  <Shuffle size={12} />
-                  随机
-                </Action>
-              </div>
-              <div className="preset-list">
-                {availablePresets.map(({ preset, rig, skin, attachments }) => {
-                  const mat = skin.variants?.material ?? "matte";
-                  const sig = [
-                    preset.skinId,
-                    (skin.colors.body ?? "").toLowerCase(),
-                    mat,
-                    ...preset.attachments.map((a) => a.type).sort(),
-                  ].join("|");
-                  const active = currentSignature === sig;
-                  const label = presetNames[preset.id] ?? preset.name;
-                  return (
-                    <button
-                      type="button"
-                      key={preset.id}
-                      className="preset-tile"
-                      data-preset={preset.id}
-                      aria-pressed={active}
-                      title={`${label} · ${materialNames[mat] ?? mat}`}
-                      onClick={() => m.applyPreset(preset)}
-                    >
-                      <Thumbnail
-                        rig={rig}
-                        skin={skin}
-                        pose={{ state: 0, expression: -1 }}
-                        attachments={attachments}
-                      />
-                      <strong>{label}</strong>
-                      {active && <Check size={12} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="preset-list">
+              {showBases && customSkins.map(renderSkinTile)}
+              {showBases && starterSkins.map(renderSkinTile)}
+              {showSpecies && speciesPresets.map(renderPresetTile)}
+              {showStyles && stylePresets.map(renderPresetTile)}
+            </div>
+          </section>
         </>
       ) : (
         <>
@@ -512,17 +577,38 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
     facePitch: "上下俯仰",
     faceRoll: "默认歪头",
   };
-  const defaultShape =
-    m.entry.skins.find((s) => s.id === m.skin.id)?.rigConfig?.shape ??
-    m.entry.rig.parameters.shape?.default ??
-    0;
+  const currentShapeSpec = (
+    m.skin.design as { shapeSpec?: unknown } | undefined
+  )?.shapeSpec;
+  const currentSpecJson = currentShapeSpec
+    ? JSON.stringify(currentShapeSpec)
+    : "";
+  const matchedSpecOption = currentSpecJson
+    ? declarativeShapeOptions.find(
+        (opt) => JSON.stringify(opt.shapeSpec) === currentSpecJson,
+      )
+    : undefined;
+  const hasCustomContour = Boolean(currentShapeSpec);
+  const usingDeclarativeShape = hasCustomContour && (m.config.shape ?? -1) < 0;
+  const defaultShape = hasCustomContour
+    ? -1
+    : (m.entry.skins.find((s) => s.id === m.skin.id)?.rigConfig?.shape ??
+      m.entry.rig.parameters.shape?.default ??
+      0);
+  const specPreviewSkin = (shapeSpec: (typeof declarativeShapeOptions)[number]["shapeSpec"]) => ({
+    ...m.skin,
+    design: validateBloubDesign({ version: 1, motion: "mellow", shapeSpec }),
+    ...(m.skin.rigConfig?.shape !== undefined
+      ? { rigConfig: { ...m.skin.rigConfig, shape: -1 } }
+      : {}),
+  });
   const inspectorShapes = [
     ...m.shapeOptions.filter((s) => s.index >= 8),
     ...m.shapeOptions.filter((s) => s.index < 8),
   ];
-  const selectedShapeKey = String(
-    (m.config.shape ?? -1) < 0 ? 0 : (m.config.shape ?? 0),
-  );
+  const selectedShapeKey = usingDeclarativeShape
+    ? (matchedSpecOption?.id ?? "spec:custom")
+    : String((m.config.shape ?? -1) < 0 ? 0 : (m.config.shape ?? 0));
   const activeTemperament =
     m.skin.variants?.temperament ??
     (m.skin.design as { motion?: string } | undefined)?.motion ??
@@ -632,11 +718,7 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </div>
           </div>
         )}
-        <Action
-          onPress={() =>
-            m.choose(m.entry.skins.find((s) => s.id === m.skin.id) ?? m.skin)
-          }
-        >
+        <Action onPress={() => m.resetSkinDefaults()}>
           <RotateCcw size={13} />
           恢复皮肤默认
         </Action>
@@ -659,7 +741,9 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
                 key={index}
                 className="motion-tile"
                 data-shape={shape.index}
-                aria-pressed={m.config.shape === shape.index}
+                aria-pressed={
+                  !usingDeclarativeShape && m.config.shape === shape.index
+                }
                 onClick={() => m.setConfig({ shape: shape.index })}
               >
                 <Thumbnail
@@ -669,6 +753,23 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
                   pose={{ state: 0, expression: -1 }}
                 />
                 <span>{shape.name}</span>
+              </button>
+            ))}
+            {declarativeShapeOptions.map((opt) => (
+              <button
+                key={opt.id}
+                className="motion-tile"
+                data-shape-spec={opt.id}
+                aria-pressed={selectedShapeKey === opt.id}
+                onClick={() => m.setShapeSpec(opt.shapeSpec)}
+              >
+                <Thumbnail
+                  rig={m.entry.rig}
+                  skin={specPreviewSkin(opt.shapeSpec)}
+                  config={{ ...m.config, shape: -1 }}
+                  pose={{ state: 0, expression: -1 }}
+                />
+                <span>{opt.name}</span>
               </button>
             ))}
           </div>
@@ -681,7 +782,14 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             className="rig-select-field inspector-select-field"
             value={selectedShapeKey}
             onChange={(key) => {
-              if (key !== null) m.setConfig({ shape: Number(key) });
+              if (key === null) return;
+              const str = String(key);
+              if (str.startsWith("spec:")) {
+                const found = declarativeShapeOptions.find((o) => o.id === str);
+                if (found) m.setShapeSpec(found.shapeSpec);
+                return;
+              }
+              m.setConfig({ shape: Number(str) });
             }}
           >
             <Label>基础轮廓</Label>
@@ -691,6 +799,24 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </Select.Trigger>
             <Select.Popover className="studio-select-popover">
               <ListBox aria-label="基础轮廓">
+                {usingDeclarativeShape && !matchedSpecOption && (
+                  <ListBox.Item
+                    id="spec:custom"
+                    key="spec:custom"
+                    textValue="自定义轮廓"
+                  >
+                    <span className="shape-option">
+                      <Thumbnail
+                        rig={m.entry.rig}
+                        skin={m.skin}
+                        config={{ ...m.config, shape: -1 }}
+                        pose={{ state: 0, expression: -1 }}
+                      />
+                      <span>自定义轮廓</span>
+                    </span>
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                )}
                 {inspectorShapes.map((shape) => (
                   <ListBox.Item
                     id={String(shape.index)}
@@ -705,6 +831,20 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
                         pose={{ state: 0, expression: -1 }}
                       />
                       <span>{shape.name}</span>
+                    </span>
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                ))}
+                {declarativeShapeOptions.map((opt) => (
+                  <ListBox.Item id={opt.id} key={opt.id} textValue={opt.name}>
+                    <span className="shape-option">
+                      <Thumbnail
+                        rig={m.entry.rig}
+                        skin={specPreviewSkin(opt.shapeSpec)}
+                        config={{ ...m.config, shape: -1 }}
+                        pose={{ state: 0, expression: -1 }}
+                      />
+                      <span>{opt.name}</span>
                     </span>
                     <ListBox.ItemIndicator />
                   </ListBox.Item>
@@ -867,9 +1007,31 @@ const ACTION_GROUPS: readonly ActionGroup[] = [
   { id: "body", label: "肢体", scenes: ["body"] },
   { id: "effect", label: "特效", scenes: ["effect"] },
 ];
-function MotionDock({ compact = false }: { compact?: boolean } = {}) {
+const STUDIO_CUES: readonly {
+  kind: CueKind;
+  label: string;
+  text?: string;
+  posterTime: number;
+}[] = [
+  { kind: "sparkle", label: "闪光", posterTime: 0.42 },
+  { kind: "heart", label: "爱心", posterTime: 0.42 },
+  { kind: "star", label: "星星", posterTime: 0.42 },
+  { kind: "note", label: "音符", posterTime: 0.44 },
+  { kind: "sweat", label: "流汗", posterTime: 0.34 },
+  { kind: "alert", label: "感叹", posterTime: 0.24 },
+  { kind: "check", label: "完成", posterTime: 0.44 },
+  { kind: "burst", label: "爆发", posterTime: 0.24 },
+  { kind: "badge", label: "+10 徽章", text: "+10", posterTime: 0.38 },
+];
+
+function MotionDock({
+  compact = false,
+  modeOverride,
+}: { compact?: boolean; modeOverride?: "cue" } = {}) {
   const m = useModel();
-  const tab = m.sequence;
+  const [cueTab, setCueTab] = useState(false);
+  const tab: "expression" | "state" | "status" | "cue" =
+    modeOverride === "cue" ? "cue" : !compact && cueTab ? "cue" : m.sequence;
   const dock = useRef<HTMLElement>(null);
   const [actionGroup, setActionGroup] = useState("all");
   const [height, setHeight] = useState(() => {
@@ -1000,10 +1162,32 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
           ? "states"
           : tab === "status"
             ? "statuses"
-            : tab + "-choices"
+            : tab === "cue"
+              ? "cues"
+              : tab + "-choices"
       }
     >
-      {tab === "state"
+      {tab === "cue"
+        ? STUDIO_CUES.map((c) => (
+            <button
+              type="button"
+              key={c.kind}
+              data-studio-cue={c.kind}
+              className="motion-tile"
+              onClick={() => m.emitCue(c.kind, c.text)}
+            >
+              <Thumbnail
+                rig={m.entry.rig}
+                skin={m.skin}
+                config={m.config}
+                pose={{ state: 0 }}
+                cue={{ kind: c.kind, ...(c.text ? { text: c.text } : {}) }}
+                time={c.posterTime}
+              />
+              <span>{c.label}</span>
+            </button>
+          ))
+        : tab === "state"
         ? visibleActions.map(({ state: s, originalIndex }) => (
             <button
               key={s.id}
@@ -1131,7 +1315,15 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
       </div>
       <Tabs
         selectedKey={tab}
-        onSelectionChange={(key) => m.selectSequence(key as typeof m.sequence)}
+        onSelectionChange={(key) => {
+          const next = String(key);
+          if (next === "cue") {
+            setCueTab(true);
+            return;
+          }
+          setCueTab(false);
+          m.selectSequence(next as typeof m.sequence);
+        }}
       >
         <div className="dock-heading">
           <Tabs.ListContainer>
@@ -1150,10 +1342,19 @@ function MotionDock({ compact = false }: { compact?: boolean } = {}) {
                 状态 <Chip size="sm">{m.statusStates.length}</Chip>
                 <Tabs.Indicator />
               </Tabs.Tab>
+              <Tabs.Tab id="cue">
+                瞬态特效 <Chip size="sm">{STUDIO_CUES.length}</Chip>
+                <Tabs.Indicator />
+              </Tabs.Tab>
             </Tabs.List>
           </Tabs.ListContainer>
           {actionFilters}
           {statusTools}
+          {tab === "cue" && (
+            <span className="dock-cue-note">
+              点击叠加瞬态反馈 · 不写入静态配置
+            </span>
+          )}
           {tab === "expression" && activeBadge && (
             <button
               type="button"
@@ -1177,7 +1378,11 @@ function PropStageBar() {
   const m = useModel();
   const spec = m.activePropSpec;
   if (!spec) return null;
-  const showDemo = m.propDemoActive && !m.deskInputActive && !m.privacyPreview;
+  const propStates = m.propStates;
+  const isLive =
+    (m.propDemoActive || m.activePropState !== "idle") &&
+    !m.deskInputActive &&
+    !m.privacyPreview;
   return (
     <div
       className="prop-stage-bar"
@@ -1186,11 +1391,47 @@ function PropStageBar() {
     >
       <span className="prop-stage-name">
         <span
-          className={showDemo ? "prop-live-dot is-live" : "prop-live-dot"}
+          className={isLive ? "prop-live-dot is-live" : "prop-live-dot"}
           aria-hidden="true"
         />
         {spec.label}
       </span>
+      {propStates.length > 0 && (
+        <>
+          <i />
+          <div className="prop-state-group" role="group" aria-label="道具状态">
+            <button
+              type="button"
+              data-prop-state="idle"
+              className="prop-stage-btn prop-state-btn"
+              aria-pressed={m.activePropState === "idle" && !m.propDemoActive}
+              title="切换为静置状态"
+              onClick={(e) => {
+                m.setPropState("idle");
+                e.currentTarget.blur();
+              }}
+            >
+              静置
+            </button>
+            {propStates.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                data-prop-state={st.id}
+                className="prop-stage-btn prop-state-btn"
+                aria-pressed={m.activePropState === st.id}
+                title={st.description ?? st.label}
+                onClick={(e) => {
+                  m.setPropState(st.id);
+                  e.currentTarget.blur();
+                }}
+              >
+                {propStateLabel(st.id, st.label)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <i />
       <button
         type="button"
@@ -1260,6 +1501,7 @@ export function Workshop() {
     () => window.matchMedia("(max-width: 800px)").matches,
   );
   const [mobileTab, setMobileTab] = useState("skins");
+  const [mobileCueView, setMobileCueView] = useState(false);
   const editor = useRef<HTMLDivElement>(null);
   const mobileTabs = [
     { id: "skins", label: "角色", icon: Shapes },
@@ -1449,8 +1691,28 @@ export function Workshop() {
               ))}
             {mobileTab === "state" && (
               <>
-                <div className="panel-heading">选择动作</div>
-                <MotionDock compact />
+                <div className="panel-heading">
+                  <span>{mobileCueView ? "瞬态特效" : "选择动作"}</span>
+                  <div className="mobile-subtabs" role="group" aria-label="动作与特效切换">
+                    <button
+                      type="button"
+                      className="action-filter"
+                      aria-pressed={!mobileCueView}
+                      onClick={() => setMobileCueView(false)}
+                    >
+                      动作
+                    </button>
+                    <button
+                      type="button"
+                      className="action-filter"
+                      aria-pressed={mobileCueView}
+                      onClick={() => setMobileCueView(true)}
+                    >
+                      瞬态特效
+                    </button>
+                  </div>
+                </div>
+                <MotionDock compact modeOverride={mobileCueView ? "cue" : undefined} />
               </>
             )}
             {mobileTab === "status" && (

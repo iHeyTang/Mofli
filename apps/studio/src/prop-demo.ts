@@ -649,6 +649,132 @@ const CAMERA_SPEC: PropInteractionSpec = {
   },
 };
 
+const BOBA_SPEC: PropInteractionSpec = {
+  id: "prop-boba",
+  label: "珍珠奶茶",
+  loopDuration: 3.2,
+  actions: [
+    { id: "sip", label: "轻啜一口", title: "托起吸管悠闲喝一口珍珠奶茶", duration: 1.35 },
+    { id: "shake", label: "摇匀珍珠", title: "双手轻摇奶茶让杯底珍珠跳动起来", duration: 1.65 },
+  ],
+  stepDemo(prevT, nextT, emit, engineTime) {
+    fireCues(
+      [
+        { at: 0.2, event: { type: "input.key", hand: "left", pos: { x: -0.35, y: 0.1 } } },
+        { at: 0.42, event: { type: "input.key", hand: "right", pos: { x: 0.35, y: 0.1 } } },
+        { at: 0.64, event: { type: "input.key", hand: "left", pos: { x: -0.35, y: -0.1 } } },
+        { at: 0.86, event: { type: "input.key", hand: "right", pos: { x: 0.35, y: -0.1 } } },
+        { at: 1.6, event: { type: "input.pointer", point: { x: 0, y: -0.35 }, button: "left", pressed: true } },
+        { at: 2.3, event: { type: "input.pointer", point: { x: 0, y: 0.1 }, button: "left", pressed: false } },
+      ],
+      prevT,
+      nextT,
+      this.loopDuration,
+      emit,
+      engineTime,
+    );
+  },
+  stepAction(actionId, prevT, nextT, emit, engineTime) {
+    if (actionId === "shake") {
+      fireCues(
+        [
+          { at: 0.04, event: { type: "input.key", hand: "left", pos: { x: -0.4, y: -0.2 } } },
+          { at: 0.24, event: { type: "input.key", hand: "right", pos: { x: 0.4, y: 0.2 } } },
+          { at: 0.44, event: { type: "input.key", hand: "left", pos: { x: -0.4, y: 0.2 } } },
+          { at: 0.64, event: { type: "input.key", hand: "right", pos: { x: 0.4, y: -0.2 } } },
+          { at: 0.84, event: { type: "input.key", hand: "left", pos: { x: -0.35, y: -0.1 } } },
+          { at: 1.04, event: { type: "input.key", hand: "right", pos: { x: 0.35, y: 0.1 } } },
+        ],
+        prevT,
+        nextT,
+        null,
+        emit,
+        engineTime,
+      );
+      return;
+    }
+    fireCues(
+      [
+        { at: 0.04, event: { type: "input.pointer", point: { x: 0, y: -0.4 }, button: "left", pressed: true } },
+        { at: 0.9, event: { type: "input.pointer", point: { x: 0, y: 0.1 }, button: "left", pressed: false } },
+      ],
+      prevT,
+      nextT,
+      null,
+      emit,
+      engineTime,
+    );
+  },
+};
+
+const MAGIC_WAND_SPEC: PropInteractionSpec = {
+  id: "prop-magic-wand",
+  label: "星光魔法棒",
+  loopDuration: 3.4,
+  actions: [
+    { id: "swish", label: "轻挥魔杖", title: "右手柔和画弧挥舞星光魔法棒", duration: 1.5 },
+    { id: "cast", label: "释放星光", title: "高举魔杖激发明亮星芒光环", duration: 1.6 },
+  ],
+  stepDemo(prevT, nextT, emit, engineTime) {
+    const loop = this.loopDuration;
+    const phase = ((nextT % loop) + loop) % loop;
+    if (phase >= 0.2 && phase <= 1.7) {
+      const u = (phase - 0.2) / 1.5;
+      emit(
+        {
+          type: "input.pointer",
+          point: {
+            x: Math.sin(u * Math.PI * 2) * 0.6,
+            y: Math.sin(u * Math.PI * 4) * 0.4,
+          },
+        },
+        engineTime,
+      );
+    }
+    fireCues(
+      [
+        { at: 2.0, event: { type: "input.key", hand: "right", pos: { x: 0.5, y: -0.35 }, accent: "confirm" } },
+        { at: 2.35, event: { type: "input.key", hand: "right", pos: { x: 0.65, y: -0.15 }, accent: "confirm" } },
+        { at: 2.7, event: { type: "input.key", hand: "right", pos: { x: 0.35, y: -0.4 }, accent: "confirm" } },
+      ],
+      prevT,
+      nextT,
+      loop,
+      emit,
+      engineTime,
+    );
+  },
+  stepAction(actionId, prevT, nextT, emit, engineTime) {
+    if (actionId === "cast") {
+      fireCues(
+        [
+          { at: 0.04, event: { type: "input.key", hand: "right", pos: { x: 0.5, y: -0.35 }, accent: "confirm" } },
+          { at: 0.32, event: { type: "input.key", hand: "right", pos: { x: 0.65, y: -0.15 }, accent: "confirm" } },
+          { at: 0.62, event: { type: "input.key", hand: "right", pos: { x: 0.35, y: -0.45 }, accent: "confirm" } },
+          { at: 0.94, event: { type: "input.key", hand: "right", pos: { x: 0.55, y: -0.25 }, accent: "confirm" } },
+        ],
+        prevT,
+        nextT,
+        null,
+        emit,
+        engineTime,
+      );
+      return;
+    }
+    const u = Math.min(1, Math.max(0, nextT / 1.5));
+    emit(
+      {
+        type: "input.pointer",
+        point: {
+          x: Math.sin(u * Math.PI * 2) * 0.65,
+          y: Math.sin(u * Math.PI * 4) * 0.42,
+        },
+      },
+      engineTime,
+    );
+  },
+};
+
 const SPECS: Record<string, PropInteractionSpec> = {
   "desk-workstation": WORKSTATION_SPEC,
   "desk-laptop": LAPTOP_SPEC,
@@ -661,6 +787,8 @@ const SPECS: Record<string, PropInteractionSpec> = {
   "prop-mic": MIC_SPEC,
   "prop-muyu": MUYU_SPEC,
   "prop-camera": CAMERA_SPEC,
+  "prop-boba": BOBA_SPEC,
+  "prop-magic-wand": MAGIC_WAND_SPEC,
 };
 
 export function getPropInteractionSpec(propId: string): PropInteractionSpec {
