@@ -1,5 +1,15 @@
 # @mofli/core
 
+## 0.5.0
+
+### Minor Changes
+
+- Add pure-JSON AI authoring protocol, dynamic prop state machine, transient vector cues, N-pet soft-body crowd linkage, choreography, declarative silhouettes, and unified Studio library:
+
+  - **@mofli/core**: Add 3-pillar pure-JSON authoring protocol (`DeclarativeAttachmentData`, `validateDeclarativeAttachment`, `defineDeclarativeAttachment`, `CreatureBundle`, atomic `PetRegistry.resolveBundle`, `SCENE_SIGNAL_NAMES`, `MOFLI_JSON_SCHEMAS`, `sanitizeSurfaceMarkings`, `sanitizeDeclarativeAttachment`, `sanitizeCreatureBundle`, `buildAiAuthoringPrompt`), 3D face-masked `Skin.markings`, dynamic prop state machine (`PropStateTracker`, `resolvePropStates`, `setPropState` / `clearPropState`, `Frame.attachmentHits`), 2D drag physics (`DragPhysics2D`) with multi-contact polar squish (`setContacts`), N-pet crowd linkage (`stepPetGroup`, `layoutPetGroup`, autonomous idle glancing, pairwise `eyeContacts`), 9 kawaii flat-sticker vector transient cues (`cues.ts`), animated wardrobe transitions (`WardrobeController`), and action choreography (`SequencePlayer`).
+  - **@mofli/grove**: Add declarative contour synthesis (`BloubContourSpec`, 10 `BLOUB_CONTOUR_BASES`, `compileBloubContour`, `validateBloubContourSpec`) on the unified Bloub rig; ship 3 pure-JSON declarative attachments (`star-halo`, `prop-boba`, `prop-magic-wand` with rigid 2D pivot swing and coupled paw lift); add 6 curated declarative silhouette presets (`cloud-boba`, `onigiri`, `cozy-toast`, `little-ghost`, `cat-mochi`, `plush-star`) for 24 total presets and 67 total attachments; add English-only dynamic `states` and `hitArea` across all 11 desk props; smooth petting/cozy eyelid blending and level default head posture while preserving upstream Bloub skin parity.
+  - **@mofli/studio**: Unify the left character panel into a single「形象库」with category filter pills (`全部 / 素体 / 创意造型 / 风格穿搭`), add silhouette picker and fenced/raw AI `CreatureBundle` JSON import modal, expose 6 declarative silhouettes in desktop and mobile inspectors, add「AI 纯 JSON 创作协议」card on `/project` (copy prompt/schema, export `.bundle.json`, paste-to-load), add 9 transient cues to the motion dock, and add the `/playground` multi-pet crowd & choreography sandbox.
+
 ## 0.4.2
 
 ### Patch Changes
