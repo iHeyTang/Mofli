@@ -125,8 +125,8 @@ try {
   writeFileSync(join(consumer,'smoke.mjs'),`
 import assert from 'node:assert/strict';
 import {PetEngine,PetRegistry} from '@mofli/core';
-import {grovePack,defineBloubSkin,bloubRig,deskWorkstation,propGuitar} from '@mofli/grove';
-assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,67);
+import {grovePack,defineBloubSkin,bloubRig,deskWorkstation,propGuitar,eyesSparkle,eyesVisor,kitsuneTail,signalAntenna} from '@mofli/grove';
+assert.equal(grovePack.rigs.length,1);assert.equal(grovePack.skins.length,4);assert.equal(grovePack.attachments.length,76);
 const registry=new PetRegistry().registerPacks(grovePack);
 for(const skin of grovePack.skins)assert.ok(registry.create({version:1,skin,rigConfig:{},pose:{},attachments:[]}).sample(.75).shapes.length);
 const custom=defineBloubSkin({id:'consumer-custom',name:'Custom',colors:{body:'#567856'},variants:{hands:'paws'}});
@@ -135,6 +135,15 @@ pet.engine.handle({type:'input.key',hand:'left',pos:{x:-0.5,y:0}},0.2);
 assert.ok(pet.sample(0.25).shapes.some(s=>s.id==='limb-left-paw'));
 const gPet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'g',type:propGuitar.id,version:1}]});
 assert.ok(gPet.sample(0.2).shapes.some(s=>s.id==='attachment-g-gt-body'));
+const eyePet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'eyes',type:eyesSparkle.id,version:1}]});
+const eyeFrame=eyePet.sample(0.2);
+assert.ok(eyeFrame.shapes.some(s=>s.id==='attachment-eyes-sclera-left')&&eyeFrame.resources?.some(r=>r.kind==='clipPath'));
+const visorPet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'visor',type:eyesVisor.id,version:1}]});
+assert.ok(visorPet.sample(0.2).shapes.some(s=>s.id==='attachment-visor-bezel'));
+const chainPet=registry.create({version:1,skin:custom,rigConfig:{},pose:{},attachments:[{id:'tail',type:kitsuneTail.id,version:1},{id:'ant',type:signalAntenna.id,version:1}]});
+chainPet.engine.setSignal('energy',0.85);
+const chainFrame=chainPet.sample(0.25);
+assert.ok(chainFrame.shapes.some(s=>s.id==='attachment-tail-tail-body')&&chainFrame.shapes.some(s=>s.id==='attachment-ant-orb'));
 assert.throws(()=>import.meta.resolve('@mofli/core/rigs'));
 `);
   run(process.execPath,['smoke.mjs'],consumer);

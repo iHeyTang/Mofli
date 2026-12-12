@@ -994,6 +994,31 @@ test("Studio /playground previews dual-pet gaze, free drag physics, cues, wardro
   await page.locator("#pg-remove-buddy").click();
   await expect(page.locator("#pg-crowd-count")).toContainText("3/6");
 
+  // Test directional hops actually displace the pet across the Playground stage, plus hop combo & autonomous free-hopping
+  const beforeRightHop = await page.locator("#pg-actor-a").boundingBox();
+  await page.locator("#pg-hop-right").click();
+  await expect(page.locator("#pg-event-log")).toContainText("向右蹦跳");
+  await page.waitForTimeout(760);
+  const afterRightHop = await page.locator("#pg-actor-a").boundingBox();
+  expect(afterRightHop!.x - beforeRightHop!.x).toBeGreaterThan(50);
+
+  await page.locator("#pg-hop-left").click();
+  await expect(page.locator("#pg-event-log")).toContainText("向左蹦跳");
+  await page.waitForTimeout(760);
+  const afterLeftHop = await page.locator("#pg-actor-a").boundingBox();
+  expect(afterRightHop!.x - afterLeftHop!.x).toBeGreaterThan(50);
+
+  await page.locator("#pg-hop-combo").click();
+  await expect(page.locator("#pg-event-log")).toContainText("左蹦右跳连击");
+  await page.locator("#pg-free-hop").click();
+  await expect(page.locator("#pg-free-hop")).toHaveAttribute("aria-pressed", "true");
+  const freeStart = await page.locator("#pg-actor-a").boundingBox();
+  await page.waitForTimeout(540);
+  const freeMid = await page.locator("#pg-actor-a").boundingBox();
+  expect(Math.hypot(freeMid!.x - freeStart!.x, freeMid!.y - freeStart!.y)).toBeGreaterThan(25);
+  await page.locator("#pg-free-hop").click();
+  await expect(page.locator("#pg-free-hop")).toHaveAttribute("aria-pressed", "false");
+
   // Trigger all-pet greet and run celebrate sequence (which exercises runtime wear/unwear + cues)
   await page.locator("#pg-greet-duo").click();
   await page.locator("#pg-seq-celebrate").click();
@@ -1003,5 +1028,627 @@ test("Studio /playground previews dual-pet gaze, free drag physics, cues, wardro
   await page.waitForTimeout(120);
   const mobileStage = await page.locator("#playground-stage").boundingBox();
   expect(mobileStage && mobileStage.height > 200).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("shared WebGL2 sub-viewport pool, low-power scheduling, offscreen auto-sleep, and React/WebComponent hot updates work end-to-end", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/reference.html");
+  const root = process.cwd();
+
+  const report = await page.evaluate(async (r) => {
+    const { PetRegistry, validateSkin } = await import(
+      "/@fs" + r + "/packages/core/src/index.ts"
+    );
+    const {
+      createPet,
+      createReactPet,
+      defineMofliElement,
+      disposeSharedGlEngine,
+      getSharedGlStats,
+    } = await import("/@fs" + r + "/packages/core/src/browser.ts");
+    const { bloubRig, doughSkin, grovePack } = await import(
+      "/@fs" + r + "/packages/grove/src/index.ts"
+    );
+
+    // 1. Shared WebGL2 sub-viewport pool across 12 mixed-size GPU pets (fluffy / velvet / clay)
+    disposeSharedGlEngine();
+    const beforeStats = getSharedGlStats();
+    const grid = document.createElement("div");
+    grid.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;padding:8px";
+    document.body.prepend(grid);
+
+    const sizes = [96, 140, 210, 280];
+    const mats = ["fluffy", "velvet", "clay"] as const;
+    const poolPets: ReturnType<typeof createPet>[] = [];
+    for (let i = 0; i < 12; i++) {
+      const box = document.createElement("div");
+      const sz = sizes[i % sizes.length]!;
+      box.style.cssText = `width:${sz}px;height:${sz}px;flex:none`;
+      grid.append(box);
+      const skin = validateSkin(
+        {
+          ...doughSkin,
+          id: `pool-pet-${i}`,
+          colors: { body: i % 2 === 0 ? "#e0824a" : "#4492d6", paper: "#faf9f5" },
+          variants: { ...(doughSkin.variants ?? {}), material: mats[i % mats.length]!, hands: "paws" },
+        },
+        bloubRig,
+      );
+      const p = createPet({
+        container: box,
+        rig: bloubRig,
+        skin,
+        maxFps: 30,
+        pauseWhenOffscreen: false,
+      });
+      p.setPaused(true);
+      poolPets.push(p);
+    }
+
+    const afterPoolStats = getSharedGlStats();
+    const nonEmptyCanvases = Array.from(grid.querySelectorAll("canvas")).filter((c) => {
+      const ctx = c.getContext("2d");
+      if (!ctx || c.width === 0 || c.height === 0) return false;
+      const px = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+      return px[3]! > 100;
+    }).length;
+
+    // Explicit disposal + clean lazy recreation
+    disposeSharedGlEngine();
+    const disposedStats = getSharedGlStats();
+    poolPets[0]!.setMood("happy");
+    const recreatedStats = getSharedGlStats();
+
+    for (const p of poolPets) p.destroy();
+    grid.remove();
+
+    // 2. Low-power maxFps throttling + setPaused cancels rAF + IntersectionObserver offscreen sleep & wake
+    const cappedHost = document.createElement("div");
+    cappedHost.style.cssText = "width:140px;height:140px;position:fixed;top:8px;left:8px";
+    document.body.append(cappedHost);
+    const cappedPet = createPet({
+      container: cappedHost,
+      rig: bloubRig,
+      skin: doughSkin,
+      maxFps: 8,
+      pauseWhenOffscreen: false,
+    });
+    const startFrames = cappedPet.getPerformanceState().renderedFrames;
+    await new Promise((res) => setTimeout(res, 420));
+    const afterCapFrames = cappedPet.getPerformanceState().renderedFrames - startFrames;
+    cappedPet.setPaused(true);
+    const runningWhenPaused = cappedPet.isRunning();
+    const pausedMark = cappedPet.getPerformanceState().renderedFrames;
+    await new Promise((res) => setTimeout(res, 160));
+    const pausedDelta = cappedPet.getPerformanceState().renderedFrames - pausedMark;
+    cappedPet.setPaused(false);
+    const runningAfterResume = cappedPet.isRunning();
+    cappedPet.destroy();
+    cappedHost.remove();
+
+    // Offscreen IntersectionObserver sleep -> scrollIntoView wake
+    const spacer = document.createElement("div");
+    spacer.style.cssText = "height:2600px;width:10px";
+    const farHost = document.createElement("div");
+    farHost.style.cssText = "width:140px;height:140px";
+    document.body.append(spacer, farHost);
+    const sleepEvents: { reason: string; running: boolean }[] = [];
+    const farPet = createPet({
+      container: farHost,
+      rig: bloubRig,
+      skin: doughSkin,
+      pauseWhenOffscreen: true,
+    });
+    farPet.on("lifecycle.sleep", (ev) => sleepEvents.push(ev));
+    await new Promise((res) => setTimeout(res, 180));
+    const offscreenState = farPet.getPerformanceState();
+    farHost.scrollIntoView({ behavior: "instant" });
+    await new Promise((res) => setTimeout(res, 180));
+    const awakeState = farPet.getPerformanceState();
+    farPet.destroy();
+    spacer.remove();
+    farHost.remove();
+    window.scrollTo(0, 0);
+
+    // 3. Flicker-free hot updates on PetController, <mofli-pet>, and createReactPet (same SVG & controller!)
+    const reg = new PetRegistry().registerPacks(grovePack);
+    const cfgA = {
+      version: 1,
+      skin: { ...doughSkin, colors: { body: "#20231f", paper: "#faf9f5" } },
+      rigConfig: {},
+      pose: {},
+      attachments: [],
+    };
+    const cfgB = {
+      version: 1,
+      skin: {
+        ...doughSkin,
+        colors: { body: "#4492d6", paper: "#faf9f5" },
+        surface: {
+          gradient: {
+            kind: "linear" as const,
+            angle: 72,
+            stops: [
+              { offset: 0, color: "#7cd7ca" },
+              { offset: 1, color: "#4289c9" },
+            ],
+          },
+        },
+      },
+      rigConfig: { bodyWidth: 1.15 },
+      pose: {},
+      attachments: [{ id: "g", type: "round-glasses", version: 1 }],
+    };
+
+    // 3a. <mofli-pet> hot config & power attributes
+    defineMofliElement("mofli-pet-hot-test");
+    const el = document.createElement("mofli-pet-hot-test") as any;
+    el.style.cssText = "width:160px;height:160px;display:block";
+    document.body.append(el);
+    el.registry = reg;
+    el.config = cfgA;
+    const wcCtrlBefore = el.controller;
+    const wcSvgBefore = el.shadowRoot!.querySelector("svg");
+    el.config = cfgB;
+    el.setAttribute("max-fps", "24");
+    el.setAttribute("idle-doze", "12");
+    const wcCtrlAfter = el.controller;
+    const wcSvgAfter = el.shadowRoot!.querySelector("svg");
+    const wcPerf = el.getPerformanceState();
+    const wcHasGrad = el.shadowRoot!.querySelectorAll("defs linearGradient").length >= 1;
+    el.remove();
+
+    // 3b. createReactPet minimal hook runner verifying zero remount on skin/surface/config/maxFps changes
+    const reactHost = document.createElement("div");
+    reactHost.style.cssText = "width:180px;height:180px";
+    document.body.append(reactHost);
+    const refs: { current: unknown }[] = [];
+    const effects: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
+    let refCursor = 0;
+    let effCursor = 0;
+    const pendingEffects: (() => void)[] = [];
+    const fakeReact = {
+      createElement(_tag: string, props: Record<string, unknown> | null) {
+        if (props?.ref && typeof props.ref === "object" && "current" in props.ref) {
+          (props.ref as { current: unknown }).current = reactHost;
+        }
+        return null;
+      },
+      useRef<T>(init: T) {
+        const i = refCursor++;
+        if (!refs[i]) refs[i] = { current: init };
+        return refs[i] as { current: T };
+      },
+      useEffect(fn: () => void | (() => void), deps?: readonly unknown[]) {
+        const i = effCursor++;
+        const prev = effects[i];
+        const changed =
+          !prev ||
+          !deps ||
+          !prev.deps ||
+          deps.length !== prev.deps.length ||
+          deps.some((d, idx) => !Object.is(d, prev.deps![idx]));
+        if (changed) {
+          pendingEffects.push(() => {
+            prev?.cleanup?.();
+            const cleanup = fn();
+            effects[i] = { deps, cleanup: typeof cleanup === "function" ? cleanup : undefined };
+          });
+        }
+      },
+    };
+    const MofliPet = createReactPet(fakeReact);
+    let readyCount = 0;
+    let lastReactCtrl: ReturnType<typeof createPet> | null = null;
+    const renderReact = (p: any) => {
+      refCursor = 0;
+      effCursor = 0;
+      pendingEffects.length = 0;
+      MofliPet(p);
+      while (pendingEffects.length) pendingEffects.shift()!();
+    };
+    renderReact({
+      registry: reg,
+      config: cfgA,
+      maxFps: 30,
+      pauseWhenOffscreen: false,
+      onReady: (c: ReturnType<typeof createPet>) => {
+        readyCount++;
+        lastReactCtrl = c;
+      },
+    });
+    const reactSvgBefore = reactHost.querySelector("svg");
+    const reactCtrlBefore = lastReactCtrl;
+    // Hot-update config (new gradient + glasses), surface, and maxFps in place
+    renderReact({
+      registry: reg,
+      config: cfgB,
+      maxFps: 20,
+      pauseWhenOffscreen: false,
+      onReady: (c: ReturnType<typeof createPet>) => {
+        readyCount++;
+        lastReactCtrl = c;
+      },
+    });
+    const reactSvgAfter = reactHost.querySelector("svg");
+    const reactCtrlAfter = lastReactCtrl;
+    const reactMaxFps = lastReactCtrl?.getPerformanceState().maxFps ?? null;
+    const reactHasGrad = reactHost.querySelectorAll("defs linearGradient").length >= 1;
+    for (const e of effects) e.cleanup?.();
+    reactHost.remove();
+
+    return {
+      beforeActive: beforeStats.active,
+      poolContextDelta: afterPoolStats.contextCreations - beforeStats.contextCreations,
+      poolDrawsDelta: afterPoolStats.draws - beforeStats.draws,
+      poolResizesDelta: afterPoolStats.backbufferResizes - beforeStats.backbufferResizes,
+      nonEmptyCanvases,
+      disposedActive: disposedStats.active,
+      recreatedActive: recreatedStats.active,
+      afterCapFrames,
+      runningWhenPaused,
+      pausedDelta,
+      runningAfterResume,
+      offscreenRunning: offscreenState.running,
+      offscreenFlag: offscreenState.offscreen,
+      awakeRunning: awakeState.running,
+      awakeOffscreen: awakeState.offscreen,
+      sleepReasons: sleepEvents.map((e) => e.reason),
+      wcSameCtrl: wcCtrlBefore !== null && wcCtrlBefore === wcCtrlAfter,
+      wcSameSvg: wcSvgBefore !== null && wcSvgBefore === wcSvgAfter,
+      wcMaxFps: wcPerf?.maxFps ?? null,
+      wcHasGrad,
+      reactReadyCount: readyCount,
+      reactSameCtrl: reactCtrlBefore !== null && reactCtrlBefore === reactCtrlAfter,
+      reactSameSvg: reactSvgBefore !== null && reactSvgBefore === reactSvgAfter,
+      reactMaxFps,
+      reactHasGrad,
+    };
+  }, root);
+
+  expect(report.beforeActive).toBe(false);
+  expect(report.poolContextDelta).toBe(1);
+  expect(report.poolDrawsDelta).toBeGreaterThanOrEqual(12);
+  expect(report.poolResizesDelta).toBe(0);
+  expect(report.nonEmptyCanvases).toBeGreaterThanOrEqual(12);
+  expect(report.disposedActive).toBe(false);
+  expect(report.recreatedActive).toBe(true);
+
+  expect(report.afterCapFrames).toBeGreaterThanOrEqual(1);
+  expect(report.afterCapFrames).toBeLessThanOrEqual(7);
+  expect(report.runningWhenPaused).toBe(false);
+  expect(report.pausedDelta).toBe(0);
+  expect(report.runningAfterResume).toBe(true);
+
+  expect(report.offscreenRunning).toBe(false);
+  expect(report.offscreenFlag).toBe(true);
+  expect(report.awakeRunning).toBe(true);
+  expect(report.awakeOffscreen).toBe(false);
+  expect(report.sleepReasons).toContain("offscreen");
+  expect(report.sleepReasons).toContain("active");
+
+  expect(report.wcSameCtrl).toBe(true);
+  expect(report.wcSameSvg).toBe(true);
+  expect(report.wcMaxFps).toBe(24);
+  expect(report.wcHasGrad).toBe(true);
+
+  expect(report.reactReadyCount).toBe(1);
+  expect(report.reactSameCtrl).toBe(true);
+  expect(report.reactSameSvg).toBe(true);
+  expect(report.reactMaxFps).toBe(20);
+  expect(report.reactHasGrad).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("38. Pure-engine SDK upgrades: Canvas FrameRenderer, custom renderer, SVG attr diff cache, bone chain + gradients + custom signals, and OffscreenCanvas WebGL2", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto("http://127.0.0.1:14517/reference.html");
+  await page.waitForTimeout(200);
+  const root = process.cwd();
+
+  const report = await page.evaluate(async (r) => {
+    const core = await import("/@fs" + r + "/packages/core/src/index.ts");
+    const browser = await import("/@fs" + r + "/packages/core/src/browser.ts");
+    const grove = await import("/@fs" + r + "/packages/grove/src/index.ts");
+
+    // 1. Declarative flexible chain tail + linear/radial node gradients + dashed stroke + custom.energy mixColor
+    const tailAtt = core.defineDeclarativeAttachment({
+      version: 1,
+      id: "e2e-chain-tail",
+      mount: "head.crown",
+      slot: "head.behind",
+      hitArea: { x: 0, y: -0.35, radius: 0.45 },
+      scene: {
+        version: 1,
+        nodes: [
+          {
+            id: "tail",
+            geometry: {
+              kind: "chain",
+              root: [0.35, 0.25, -0.15],
+              length: 1.15,
+              segments: 6,
+              width: [0.19, 0.055],
+              angle: -0.45,
+              curl: 0.16,
+              waveAmp: 0.22,
+              waveFreq: 2.8,
+              follow: 1.1,
+              cap: "round",
+            },
+            gradient: {
+              kind: "linear",
+              angle: 35,
+              stops: [
+                { offset: 0, color: "#fb923c" },
+                { offset: 0.72, color: "#f97316" },
+                { offset: 1, color: "#fff7ed" },
+              ],
+            },
+            attrs: {
+              fill: "#f97316",
+              stroke: "ink",
+              "stroke-width": 0.038,
+              "stroke-linejoin": "round",
+            },
+          },
+          {
+            id: "orb",
+            geometry: { kind: "ellipse", cx: 0, cy: -0.35, rx: 0.2, ry: 0.2, z: 0.1 },
+            attrs: {
+              fill: "#3b82f6",
+              stroke: "#ffffff",
+              "stroke-width": 0.035,
+              "stroke-dasharray": [0.09, 0.05],
+              "stroke-dashoffset": 0.02,
+            },
+          },
+        ],
+        channels: [
+          {
+            path: ["nodes", 1, "attrs", "fill"],
+            value: {
+              mixColor: {
+                from: "#3b82f6",
+                to: "#ef4444",
+                t: { op: "smoothstep", args: [0.1, 0.9, { signal: "custom.energy" }] },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    // 2. Mount side-by-side SVG vs Canvas2D pets using createPet({ renderer: "svg" | "canvas" })
+    const stage = document.createElement("div");
+    stage.style.cssText = "position:fixed;top:12px;left:12px;display:flex;gap:16px;z-index:99999;background:#f9f8f4;padding:12px;border-radius:14px;";
+    const svgBox = document.createElement("div");
+    svgBox.style.cssText = "width:220px;height:220px;";
+    const canvasBox = document.createElement("div");
+    canvasBox.style.cssText = "width:220px;height:220px;";
+    stage.append(svgBox, canvasBox);
+    document.body.append(stage);
+
+    const svgPet = browser.createPet({
+      container: svgBox,
+      renderer: "svg",
+      rig: grove.bloubRig,
+      skin: grove.doughSkin,
+      attachments: [{ id: "t1", attachment: tailAtt }],
+      reducedMotion: true,
+    });
+    const canvasPet = browser.createPet({
+      container: canvasBox,
+      renderer: "canvas",
+      rig: grove.bloubRig,
+      skin: grove.doughSkin,
+      attachments: [{ id: "t1", attachment: tailAtt }],
+      reducedMotion: true,
+    });
+
+    svgPet.setPaused(true);
+    canvasPet.setPaused(true);
+    svgPet.setSignal("energy", 0.95);
+    canvasPet.setSignal("energy", 0.95);
+
+    const svgOrbFill = svgBox.querySelector("path[stroke-dasharray]")?.getAttribute("fill") ?? "";
+    const svgHasGrad = svgBox.querySelectorAll("defs linearGradient").length >= 1;
+    const canvasEl = canvasBox.querySelector("canvas") as HTMLCanvasElement | null;
+    const canvasDataUrl = canvasPet.toDataURL("image/png");
+    let canvasNonZero = 0;
+    if (canvasEl) {
+      const ctx = canvasEl.getContext("2d");
+      const data = ctx?.getImageData(0, 0, canvasEl.width, canvasEl.height).data;
+      if (data) {
+        for (let i = 3; i < data.length; i += 16) {
+          if (data[i]! > 20) canvasNonZero++;
+        }
+      }
+    }
+
+    // Verify mount client point parity between SVG and Canvas2D renderers
+    const svgCrown = svgPet.getMountClientPoint("head.crown");
+    const canvasCrown = canvasPet.getMountClientPoint("head.crown");
+    const svgRect = svgBox.getBoundingClientRect();
+    const canvasRect = canvasBox.getBoundingClientRect();
+    const mountDx =
+      svgCrown && canvasCrown
+        ? Math.abs((svgCrown.x - svgRect.left) - (canvasCrown.x - canvasRect.left))
+        : 999;
+    const mountDy =
+      svgCrown && canvasCrown
+        ? Math.abs((svgCrown.y - svgRect.top) - (canvasCrown.y - canvasRect.top))
+        : 999;
+
+    // Verify interactive regional tap + attachment tap on Canvas2D renderer
+    const canvasTapRegions: string[] = [];
+    let canvasAttTapped = "";
+    canvasPet.on("tap", (ev: { region: string }) => {
+      canvasTapRegions.push(ev.region);
+    });
+    canvasPet.on("attachment.tap", (ev: { id: string }) => {
+      canvasAttTapped = ev.id;
+    });
+    if (canvasEl && canvasCrown) {
+      const cx = canvasRect.left + canvasRect.width * 0.5;
+      const cy = canvasRect.top + canvasRect.height * 0.5;
+      canvasEl.dispatchEvent(new PointerEvent("pointerdown", { clientX: cx, clientY: cy, button: 0, pointerId: 1, bubbles: true }));
+      canvasEl.dispatchEvent(new PointerEvent("pointerup", { clientX: cx, clientY: cy, button: 0, pointerId: 1, bubbles: true }));
+
+      // Tap right on the crown orb attachment
+      const ax = canvasCrown.x;
+      const ay = canvasCrown.y - 24;
+      canvasEl.dispatchEvent(new PointerEvent("pointerdown", { clientX: ax, clientY: ay, button: 0, pointerId: 2, bubbles: true }));
+      canvasEl.dispatchEvent(new PointerEvent("pointerup", { clientX: ax, clientY: ay, button: 0, pointerId: 2, bubbles: true }));
+    }
+
+    // Verify snapshot / restore on live browser controller
+    canvasPet.setSignal("charge", 0.42);
+    const snap = canvasPet.snapshot();
+    canvasPet.setSignal("charge", 0.99);
+    canvasPet.restore(snap);
+    const restoredCharge = canvasPet.getSignal("charge");
+
+    // 3. Custom FrameRenderer factory plugin test
+    const customBox = document.createElement("div");
+    customBox.style.cssText = "width:100px;height:100px;";
+    document.body.append(customBox);
+    let customRenderedCount = 0;
+    const customPet = browser.createPet({
+      container: customBox,
+      rig: grove.bloubRig,
+      skin: grove.doughSkin,
+      renderer: (host: HTMLElement) => {
+        const div = document.createElement("div");
+        host.append(div);
+        return {
+          kind: "custom-mock",
+          element: div,
+          render() {
+            customRenderedCount++;
+          },
+          hitTest: () => ({ region: "body", point: { x: 0, y: 0 } }),
+          hitTestAttachment: () => null,
+          getMountClientPoint: () => null,
+          destroy() {
+            div.remove();
+          },
+        };
+      },
+    });
+    const customKind = customPet.getRenderer();
+    customPet.destroy();
+    customBox.remove();
+
+    // 4. SVG attribute diff cache: rendering identical Frame twice performs 0 setAttribute calls on shape nodes
+    const diffHost = document.createElement("div");
+    diffHost.style.cssText = "width:200px;height:200px;";
+    document.body.append(diffHost);
+    const diffRenderer = browser.createSvgRenderer(diffHost, { surfaceMode: "none" });
+    const diffEng = new core.PetEngine(grove.bloubRig, grove.doughSkin);
+    const staticFrame = diffEng.sample(0.5, true);
+    diffRenderer.render(staticFrame);
+    let secondPassShapeAttrWrites = 0;
+    const origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (k: string, v: string) {
+      if (this.parentElement?.tagName.toLowerCase() === "g" && diffHost.contains(this)) {
+        secondPassShapeAttrWrites++;
+      }
+      return origSetAttr.call(this, k, v);
+    };
+    try {
+      diffRenderer.render(staticFrame);
+    } finally {
+      Element.prototype.setAttribute = origSetAttr;
+    }
+    diffRenderer.destroy();
+    diffHost.remove();
+
+    // 5. OffscreenCanvas WebGL2 path via setGlCanvasFactory + renderSurfaceToOffscreen
+    const fluffySkin = core.validateSkin(
+      {
+        ...grove.doughSkin,
+        variants: { ...(grove.doughSkin.variants ?? {}), material: "fluffy" },
+      },
+      grove.bloubRig,
+    );
+    const surfEng = new core.PetEngine(grove.bloubRig, fluffySkin);
+    const surfFrame = surfEng.sample(0.2, true);
+    let offscreenNonZero = 0;
+    let offscreenBackend = "none";
+    if (typeof OffscreenCanvas === "function" && surfFrame.surface) {
+      browser.setGlCanvasFactory((w: number, h: number) => new OffscreenCanvas(w, h));
+      try {
+        const off = browser.renderSurfaceToOffscreen(
+          surfFrame.surface,
+          surfFrame.viewBox ?? surfFrame.bounds,
+          256,
+          256,
+        );
+        offscreenBackend = browser.getSharedGlStats().backend;
+        if (off) {
+          const octx = off.getContext("2d");
+          const data = octx?.getImageData(0, 0, off.width, off.height).data;
+          if (data) {
+            for (let i = 3; i < data.length; i += 16) {
+              if (data[i]! > 20) offscreenNonZero++;
+            }
+          }
+        }
+      } finally {
+        browser.setGlCanvasFactory(null);
+      }
+    }
+
+    const svgKind = svgPet.getRenderer();
+    const canvasKind = canvasPet.getRenderer();
+    svgPet.destroy();
+    canvasPet.destroy();
+    stage.remove();
+
+    return {
+      svgKind,
+      canvasKind,
+      customKind,
+      customRenderedCount,
+      svgOrbFill,
+      svgHasGrad,
+      canvasNonZero,
+      canvasHasPng: canvasDataUrl.startsWith("data:image/png;base64,"),
+      mountDx,
+      mountDy,
+      canvasTapRegions,
+      canvasAttTapped,
+      restoredCharge,
+      secondPassShapeAttrWrites,
+      offscreenBackend,
+      offscreenNonZero,
+    };
+  }, root);
+
+  expect(report.svgKind).toBe("svg");
+  expect(report.canvasKind).toBe("canvas");
+  expect(report.customKind).toBe("custom-mock");
+  expect(report.customRenderedCount).toBeGreaterThanOrEqual(1);
+  expect(report.svgOrbFill).toBe("#ef4444");
+  expect(report.svgHasGrad).toBe(true);
+  expect(report.canvasNonZero).toBeGreaterThan(200);
+  expect(report.canvasHasPng).toBe(true);
+  expect(report.mountDx).toBeLessThan(3);
+  expect(report.mountDy).toBeLessThan(3);
+  expect(report.canvasTapRegions.length).toBeGreaterThanOrEqual(2);
+  expect(report.canvasTapRegions[0]).not.toBe("outside");
+  expect(report.canvasAttTapped).toBe("t1");
+  expect(report.restoredCharge).toBe(0.42);
+  expect(report.secondPassShapeAttrWrites).toBe(0);
+  expect(report.offscreenBackend).toBe("custom");
+  expect(report.offscreenNonZero).toBeGreaterThan(200);
   expect(errors).toEqual([]);
 });

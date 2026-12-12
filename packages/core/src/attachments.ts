@@ -1,9 +1,47 @@
-import type {AudioSignal,Frame,HandPoseGuide,InputActivityState,Point,PropStateSnapshot,PropStateSpec,Shape} from './index.js';
+import type {AudioSignal,EyeRigConfig,FaceTelemetry,Frame,HandPoseGuide,InputActivityState,Point,PropStateSnapshot,PropStateSpec,Shape,SvgResource} from './index.js';
 import {compose2D,type Affine2D,type SurfacePose} from './bindings.js';
 import {ZERO_DYNAMICS,type MountDynamics,type MountDynamicsMap} from './springs.js';
 export interface VolumeMount {originDepth?:number;origin:Point;scale:number;right:readonly number[];down:readonly number[];forward:readonly number[]}
 export interface AttachmentPalette {ink:string;paper:string;body?:string;accent?:string}
-export interface AttachmentContext {project(point:readonly [number,number,number],member?:string):Point & {depth:number}; surface(point:readonly [number,number],member?:string):Point & {depth:number}; dynamics?(member?:string):Readonly<MountDynamics>; input?:Readonly<InputActivityState>; audio?:Readonly<AudioSignal>; propState?:Readonly<PropStateSnapshot>; time:number; palette?:AttachmentPalette; slots?:readonly string[]}
+export type AttachmentGradientResource =
+  | {
+      kind: "linearGradient";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      units?: "userSpaceOnUse" | "objectBoundingBox";
+      stops: readonly { offset: number; color: string; opacity?: number }[];
+    }
+  | {
+      kind: "radialGradient";
+      cx: number;
+      cy: number;
+      r: number;
+      fx?: number;
+      fy?: number;
+      units?: "userSpaceOnUse" | "objectBoundingBox";
+      stops: readonly { offset: number; color: string; opacity?: number }[];
+    };
+
+export interface AttachmentContext {
+  project(point: readonly [number, number, number], member?: string): Point & { depth: number };
+  surface(point: readonly [number, number], member?: string): Point & { depth: number };
+  dynamics?(member?: string): Readonly<MountDynamics>;
+  /** Register an instance-scoped clipPath resource (flat shapes only, no nested resources) and return its resolved id. */
+  defineClipPath?(id: string, shapes: readonly Shape[]): string;
+  /** Register an instance-scoped linearGradient or radialGradient paint resource and return its resolved id. */
+  defineGradient?(id: string, gradient: AttachmentGradientResource): string;
+  input?: Readonly<InputActivityState>;
+  audio?: Readonly<AudioSignal>;
+  propState?: Readonly<PropStateSnapshot>;
+  face?: Readonly<FaceTelemetry>;
+  /** Optional host-injected custom numeric signal channels (`custom.<name>`). */
+  customSignals?: Readonly<Record<string, number>>;
+  time: number;
+  palette?: AttachmentPalette;
+  slots?: readonly string[];
+}
 export interface MountFrame {members?:MountFrames;surface?:readonly [number,number];volume?:VolumeMount;kind:'frame';version:1;matrix:Affine2D;visibility:number}
 export type MountFrames=Record<string,MountFrame>;
 export type AttachmentHitBox =
@@ -20,7 +58,7 @@ export interface AttachmentHitTarget {
   ry: number;
 }
 
-export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;/** Optional declarative hand placement & interaction zones for rigs with articulated hands. */ handGuide?:HandPoseGuide;/** Optional declarative interactive states supported by this prop (discoverable by downstream hosts & Studio). */ states?:readonly PropStateSpec[];/** Optional mount-local interactive hit region so hosts can click props or accessories directly. */ hitArea?:AttachmentHitBox;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
+export interface Attachment {parameters?:Record<string,{min:number;max:number;default:number}>;id:string;mount:string;slot:string;volume?:boolean;/** Optional fallback color for semantic `"accent"` tokens when no per-instance color override is provided. */ defaultColor?:string;/** When true (default for mount "face.eyes"), cleanly suppresses the rig's native eyes while worn. */ replacesEyes?:boolean;/** Optional eye-rigging metadata for custom eye attachments. */ eyeRig?:EyeRigConfig;/** Optional declarative hand placement & interaction zones for rigs with articulated hands. */ handGuide?:HandPoseGuide;/** Optional declarative interactive states supported by this prop (discoverable by downstream hosts & Studio). */ states?:readonly PropStateSpec[];/** Optional mount-local interactive hit region so hosts can click props or accessories directly. */ hitArea?:AttachmentHitBox;sample(context:AttachmentContext,parameters:Readonly<Record<string,number>>):(Shape & {slot?:string})[]}
 export interface AttachmentInstance {id:string;attachment:Attachment;parameters?:Record<string,number>;color?:string}
 
 /** Extract the active declarative HandPoseGuide (scaled by instance size) from worn attachments. */
@@ -51,6 +89,8 @@ export function resolveAttachmentColor(value:string|number|undefined,palette:Att
  if(typeof value!=='string')return value;
  if(value==='ink')return palette.ink;
  if(value==='paper')return palette.paper;
+ if(value==='body')return palette.body??palette.ink;
+ if(value==='accent')return palette.accent??palette.paper;
  if(!value.startsWith('surface-'))return value;
  const bodyHex=palette.body??palette.ink;
  const base=hexColorRe.test(bodyHex)?hexToLin(bodyHex):srgbToLin(0.12,0.12,0.12);
@@ -99,7 +139,20 @@ export function resolveAttachmentColor(value:string|number|undefined,palette:Att
 }
 
 /** Shared projection for attachments and mount diagnostics. */
-export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalette,slots?:readonly string[],dynamics?:(member?:string)=>Readonly<MountDynamics>,input?:Readonly<InputActivityState>,audio?:Readonly<AudioSignal>,propState?:Readonly<PropStateSnapshot>):AttachmentContext {
+export function createMountContext(
+  m: MountFrame,
+  time = 0,
+  palette?: AttachmentPalette,
+  slots?: readonly string[],
+  dynamics?: (member?: string) => Readonly<MountDynamics>,
+  input?: Readonly<InputActivityState>,
+  audio?: Readonly<AudioSignal>,
+  propState?: Readonly<PropStateSnapshot>,
+  face?: Readonly<FaceTelemetry>,
+  defineClipPath?: (id: string, shapes: readonly Shape[]) => string,
+  defineGradient?: (id: string, gradient: AttachmentGradientResource) => string,
+  customSignals?: Readonly<Record<string, number>>,
+): AttachmentContext {
   const target=(member?:string)=>{
    const target=member?m.members?.[member]:m;
    if(!target)throw new Error(`Unknown mount member: ${member}`);
@@ -110,7 +163,7 @@ export function createMountContext(m:MountFrame,time=0,palette?:AttachmentPalett
    const [x,y,z]=point;
    return {x:v.origin.x+v.scale*(x*v.right[0]!+y*v.down[0]!+z*v.forward[0]!),y:v.origin.y+v.scale*(x*v.right[1]!+y*v.down[1]!+z*v.forward[1]!),depth:(v.originDepth??0)+x*v.right[2]!+y*v.down[2]!+z*v.forward[2]!};
   };
-  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),...(dynamics?{dynamics}:{}),...(input?{input}:{}),...(audio?{audio}:{}),...(propState?{propState}:{}),project,surface:([u,v],member)=>{
+  return {time,palette:palette??defaultPalette,...(slots?{slots}:{}),...(dynamics?{dynamics}:{}),...(defineClipPath?{defineClipPath}:{}),...(defineGradient?{defineGradient}:{}),...(input?{input}:{}),...(audio?{audio}:{}),...(propState?{propState}:{}),...(face?{face}:{}),...(customSignals?{customSignals}:{}),project,surface:([u,v],member)=>{
    const region=target(member).surface;if(!region)throw new Error('Missing surface region');
    const [x,y]=region;
    const z=Math.sqrt(Math.max(0,1-(x+u)**2-(y+v)**2))-Math.sqrt(Math.max(0,1-x*x-y*y));
@@ -124,6 +177,8 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
  const palette=frame.palette??defaultPalette;
  const slotRank=new Map(Object.keys(frame.slots??{}).map((k,i)=>[k,i]));
  const ids=new Set<string>(),occupied=new Set<string>(),insertions=new Map<number,{rank:number;subRank:number;shape:Shape}[]>(),attachmentHits:AttachmentHitTarget[]=[];
+ const extraResources:SvgResource[]=[];
+ let suppressNativeEyes=false;
  for(const {id,attachment:a,parameters={},color} of instances){
   if(!/^[\w-]+$/.test(id)||ids.has(id))throw new Error('Invalid or duplicate attachment instance');ids.add(id);
   if(color!==undefined&&(typeof color!=='string'||!hexColorRe.test(color)))throw new Error(`Invalid attachment color: ${id}`);
@@ -132,10 +187,59 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
   if(occupied.has(a.mount))throw new Error(`Mount occupied: ${a.mount}`);occupied.add(a.mount);
   if(!m.matrix.every(Number.isFinite)||!Number.isFinite(m.visibility)||m.visibility<0||m.visibility>1||!Number.isInteger(slot)||slot<0||slot>frame.shapes.length)throw new Error('Invalid mount frame');
   if(a.volume&&!m.volume)throw new Error(`Attachment requires volume mount: ${a.id}`);
-  const instancePalette:AttachmentPalette=color?{ink:color,paper:palette.paper,body:palette.ink,accent:color}:{ink:palette.ink,paper:palette.paper,body:palette.ink};
+  if(a.replacesEyes??a.mount==='face.eyes')suppressNativeEyes=true;
+  const basePalette:AttachmentPalette={ink:palette.ink,paper:palette.paper,body:palette.ink};
+  const defaultAccent=a.defaultColor?String(resolveAttachmentColor(a.defaultColor,basePalette)):undefined;
+  const instancePalette:AttachmentPalette=color?{ink:color,paper:palette.paper,body:palette.ink,accent:color}:{...basePalette,...(defaultAccent?{accent:defaultAccent}:{})};
   const resolveColor=(v:string|number|undefined)=>resolveAttachmentColor(v,instancePalette);
   const dynLookup=dynamics?(member?:string)=>dynamics[member?`${a.mount}/${member}`:a.mount]??dynamics[a.mount]??ZERO_DYNAMICS:undefined;
-  const context=createMountContext(m,time,instancePalette,Object.keys(frame.slots??{}),dynLookup,frame.input,frame.audio,frame.propState);
+  const allowedClips=new Set<string>();
+  const allowedGradients=new Set<string>();
+  const defineClipPath=(clipId:string,clipShapes:readonly Shape[]):string=>{
+   if(!/^[\w-]+$/.test(clipId))throw new Error(`Invalid clipPath id: ${clipId}`);
+   if(!clipShapes.length)throw new Error(`Empty clipPath: ${clipId}`);
+   const fullId=`attachment-${id}-clip-${clipId}`;
+   if(allowedClips.has(fullId))return fullId;
+   const sanitized=clipShapes.map((cs,idx)=>{
+    if(cs.mask||cs.clipPath||cs.paint)throw new Error('Nested resources inside attachment clipPath are not supported');
+    const mat=compose2D(a.volume?[1,0,0,1,0,0]:m.matrix,cs.transform??[1,0,0,1,0,0]);
+    const isIdentity=mat[0]===1&&mat[1]===0&&mat[2]===0&&mat[3]===1&&mat[4]===0&&mat[5]===0;
+    return {...cs,id:`${fullId}-s${idx}`,...(!isIdentity?{transform:mat}:{}),attrs:{...cs.attrs,fill:'#ffffff',stroke:'none',opacity:1}};
+   });
+   allowedClips.add(fullId);
+   extraResources.push({id:fullId,kind:'clipPath',shapes:sanitized});
+   return fullId;
+  };
+  const defineGradient=(gradId:string,grad:AttachmentGradientResource):string=>{
+   if(!/^[\w-]+$/.test(gradId))throw new Error(`Invalid gradient id: ${gradId}`);
+   if(!grad.stops.length||grad.stops.length>6)throw new Error(`Invalid gradient stops: ${gradId}`);
+   const fullId=`attachment-${id}-grad-${gradId}`;
+   if(allowedGradients.has(fullId))return fullId;
+   const stops=grad.stops.map(st=>({
+    offset:Math.max(0,Math.min(1,st.offset)),
+    color:String(resolveColor(st.color)??st.color),
+    ...(st.opacity!==undefined?{opacity:Math.max(0,Math.min(1,st.opacity))}:{}),
+   }));
+   allowedGradients.add(fullId);
+   if(grad.kind==='linearGradient'){
+    if(![grad.x1,grad.y1,grad.x2,grad.y2].every(Number.isFinite))throw new Error(`Invalid linearGradient: ${gradId}`);
+    extraResources.push({id:fullId,kind:'linearGradient',x1:grad.x1,y1:grad.y1,x2:grad.x2,y2:grad.y2,stops});
+   }else{
+    if(![grad.cx,grad.cy,grad.r].every(Number.isFinite)||grad.r<=0)throw new Error(`Invalid radialGradient: ${gradId}`);
+    const r=Math.max(1e-3,grad.r);
+    let fx=grad.fx!==undefined&&Number.isFinite(grad.fx)?grad.fx:grad.cx;
+    let fy=grad.fy!==undefined&&Number.isFinite(grad.fy)?grad.fy:grad.cy;
+    const dist=Math.hypot(fx-grad.cx,fy-grad.cy);
+    if(dist>=r*0.95&&dist>1e-6){
+     const s=(r*0.92)/dist;
+     fx=grad.cx+(fx-grad.cx)*s;
+     fy=grad.cy+(fy-grad.cy)*s;
+    }
+    extraResources.push({id:fullId,kind:'radialGradient',cx:grad.cx,cy:grad.cy,r,fx,fy,transform:[1,0,0,1,0,0],stops});
+   }
+   return fullId;
+  };
+  const context=createMountContext(m,time,instancePalette,Object.keys(frame.slots??{}),dynLookup,frame.input,frame.audio,frame.propState,frame.face,defineClipPath,defineGradient,frame.customSignals);
   if(!parameters||typeof parameters!=='object'||Array.isArray(parameters)||Object.keys(parameters).some(k=>!Object.hasOwn(a.parameters??{},k)))throw new Error('Unknown attachment parameter');
   const resolved:Record<string,number>={};
   for(const [key,rule] of Object.entries(a.parameters??{})){
@@ -161,7 +265,12 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
    }
   }
   const shapes=a.sample(context,resolved).map(s=>{
-   if(s.mask||s.paint)throw new Error('Attachment resources are not supported in v1');
+   if(s.mask)throw new Error('Attachment resources are not supported in v1');
+   if(s.paint){
+    if(s.paint.fill&&!allowedGradients.has(s.paint.fill))throw new Error('Attachment resources are not supported in v1');
+    if(s.paint.stroke&&!allowedGradients.has(s.paint.stroke))throw new Error('Attachment resources are not supported in v1');
+   }
+   if(s.clipPath&&!allowedClips.has(s.clipPath))throw new Error(`Unknown attachment clipPath: ${s.clipPath}`);
    const targetSlot=s.slot??a.slot;
    const slotMask=frame.slotMasks?.[targetSlot];
    const attrs:Record<string,string|number>={...s.attrs,opacity:Number(s.attrs.opacity??1)*m.visibility};
@@ -180,6 +289,7 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
    insertions.set(destination,[...(insertions.get(destination)??[]),{rank,subRank,shape}]);
   }
  }
+ const skipShapeIds=suppressNativeEyes&&frame.nativeEyes?.shapeIds?.length?new Set(frame.nativeEyes.shapeIds):null;
  const shapes:Shape[]=[];
  for(let i=0;i<=frame.shapes.length;i++){
   const bucket=insertions.get(i);
@@ -187,9 +297,21 @@ export function composeAttachments(frame:Frame,instances:readonly AttachmentInst
    bucket.sort((a,b)=>a.rank-b.rank||a.subRank-b.subRank);
    for(const item of bucket)shapes.push(item.shape);
   }
-  if(i<frame.shapes.length)shapes.push(frame.shapes[i]!);
+  if(i<frame.shapes.length){
+   const baseShape=frame.shapes[i]!;
+   if(!skipShapeIds?.has(baseShape.id))shapes.push(baseShape);
+  }
  }
- return {...frame,shapes,...(attachmentHits.length?{attachmentHits}:{})};
+ let resources=frame.resources;
+ if(suppressNativeEyes&&frame.nativeEyes?.maskId&&frame.nativeEyes.maskShapeIds?.length&&resources?.length){
+  const strip=new Set(frame.nativeEyes.maskShapeIds);
+  resources=resources.map(r=>r.kind==='mask'&&r.id===frame.nativeEyes!.maskId?{...r,shapes:r.shapes.filter(s=>!strip.has(s.id))}:r);
+ }
+ if(extraResources.length){
+  resources=[...(resources??[]),...extraResources];
+ }
+ const surface=suppressNativeEyes&&frame.surface?.eyes?.length?{...frame.surface,eyes:[]}:frame.surface;
+ return {...frame,...(resources?{resources}:{}),...(surface?{surface}:{}),shapes,...(attachmentHits.length?{attachmentHits}:{})};
 }
 /** Utility for rigs: sample a deforming closed contour in a head-local direction. */
 export function contourMounts(points:readonly Point[],visibility:number,pose:SurfacePose|number=0):MountFrames {

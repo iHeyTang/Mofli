@@ -23,6 +23,13 @@ export type SequenceStep =
       spin?: number;
       squash?: number;
     }
+  | {
+      type: "hop";
+      dx?: number;
+      height?: number;
+      duration?: number;
+      spin?: number;
+    }
   | { type: "cue"; cue: CueSignal }
   | {
       type: "wear";
@@ -60,6 +67,7 @@ const VALID_STEP_TYPES = new Set([
   "look",
   "prop.state",
   "impulse",
+  "hop",
   "cue",
   "wear",
   "unwear",

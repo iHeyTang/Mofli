@@ -3,7 +3,9 @@ import type {
   MountFrames,
   Point,
   Shape,
+  SkinSurfaceStyle,
   SurfaceEye,
+  SurfaceGradient,
   SurfaceMaterial,
   SurfaceMaterialKind,
   SvgResource,
@@ -207,6 +209,55 @@ function extractSurfaceEye(eye: RenderedEye): SurfaceEye {
 }
 
 /**
+ * Build an instance-local SVG gradient resource anchored to the live body bounds
+ * so multi-color gradients follow hops, squashes, and shape changes in matte & Canvas2D modes.
+ */
+export function buildBodyGradientResource(
+  bodyPath: string,
+  gradient: SurfaceGradient,
+  id = "body-gradient",
+): SvgResource | null {
+  if (!gradient.stops || gradient.stops.length < 2) return null;
+  const contour = extractContour(bodyPath);
+  const { center, radii } =
+    contour.length >= 3
+      ? measureContour(contour)
+      : { center: { x: 0, y: 0 }, radii: { x: 92, y: 84 } };
+  const stops = gradient.stops.map((st) => ({
+    offset: st.offset,
+    color: st.color,
+  }));
+  if (gradient.kind === "radial") {
+    const cx = center.x + (gradient.center?.x ?? 0) * radii.x;
+    const cy = center.y + (gradient.center?.y ?? -0.1) * radii.y;
+    const r = Math.max(12, Math.max(radii.x, radii.y) * (gradient.radius ?? 1.05));
+    return {
+      id,
+      kind: "radialGradient",
+      cx: Math.round(cx * 100) / 100,
+      cy: Math.round(cy * 100) / 100,
+      r: Math.round(r * 100) / 100,
+      fx: Math.round(cx * 100) / 100,
+      fy: Math.round(cy * 100) / 100,
+      transform: [1, 0, 0, 1, 0, 0],
+      stops,
+    };
+  }
+  const rad = ((gradient.angle ?? 90) * Math.PI) / 180;
+  const dx = Math.cos(rad) * radii.x;
+  const dy = Math.sin(rad) * radii.y;
+  return {
+    id,
+    kind: "linearGradient",
+    x1: Math.round((center.x - dx) * 100) / 100,
+    y1: Math.round((center.y - dy) * 100) / 100,
+    x2: Math.round((center.x + dx) * 100) / 100,
+    y2: Math.round((center.y + dy) * 100) / 100,
+    stops,
+  };
+}
+
+/**
  * Build declarative GPU surface material data + crisp eye overlays for non-matte materials.
  * Returns null for "matte" to preserve bit-for-bit upstream SVG parity.
  */
@@ -218,6 +269,7 @@ export function buildBodySurface(
   bodyAlpha: number,
   eyes: readonly RenderedEye[],
   mounts?: MountFrames,
+  surfaceStyle?: SkinSurfaceStyle,
 ): BodySurfaceOutput | null {
   if (material === "matte" || bodyAlpha <= 0.002) return null;
   const contour = extractContour(bodyPath);
@@ -240,6 +292,8 @@ export function buildBodySurface(
     replaceShapeId: "ink-body",
     paperShapeId: "paper-body",
     decalMaskId: "face-mask",
+    ...(surfaceStyle?.gradient ? { gradient: surfaceStyle.gradient } : {}),
+    ...(surfaceStyle?.params ? { params: surfaceStyle.params } : {}),
   };
 
   // Clip crisp vector eyes to the body silhouette so they stay razor-sharp above the GPU surface

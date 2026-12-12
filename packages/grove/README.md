@@ -2,7 +2,7 @@
 
 [GitHub](https://github.com/iHeyTang/Mofli) · [Issues](https://github.com/iHeyTang/Mofli/issues)
 
-A little grove of Mofli companions: the Bloub 2D rig with an optional 3D-projected paws mount and declarative contour synthesis (`BloubContourSpec`), four skins, fifty-three data-driven 2D accessories (including stackable coat patterns), eleven reactive interactive stage props (`@mofli/grove/desk`), three pure-JSON declarative attachments (`star-halo`, `prop-boba`, `prop-magic-wand`), and twenty-four curated color-and-material presets (including six declarative silhouette presets), built on `@mofli/core`.
+A little grove of Mofli companions: the Bloub 2D rig with generic overlay motion channels (`lift`, `sway`, `tilt`, `squash`), an optional 3D-projected paws mount and declarative contour synthesis (`BloubContourSpec`), four skins, fifty-three data-driven 2D accessories (including stackable coat patterns), eleven reactive interactive stage props (`@mofli/grove/desk`), six pure-JSON declarative attachments (`star-halo`, `prop-boba`, `prop-magic-wand`, `kitsune-tail`, `flowing-ribbon`, `signal-antenna`), six declarative custom eye packs, and twenty-four curated color-and-material presets (including six declarative silhouette presets), built on `@mofli/core`.
 
 ## Use the collection
 

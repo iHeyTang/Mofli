@@ -40,4 +40,25 @@ export class ClickTracker {
     if (!intense) this.normalUntil = at+delay+.8;
     return { ...hit, variant, count, intense, delay };
   }
+  snapshot() {
+    const fin = (n: number) => (Number.isFinite(n) ? n : null);
+    return {
+      times: [...this.times],
+      last: fin(this.last),
+      cooldown: fin(this.cooldown),
+      normalUntil: fin(this.normalUntil),
+      confirmUntil: fin(this.confirmUntil),
+      previous: this.previous,
+      serial: this.serial,
+    };
+  }
+  restore(data: ReturnType<ClickTracker["snapshot"]>) {
+    this.times = Array.isArray(data.times) ? [...data.times] : [];
+    this.last = data.last ?? -Infinity;
+    this.cooldown = data.cooldown ?? -Infinity;
+    this.normalUntil = data.normalUntil ?? -Infinity;
+    this.confirmUntil = data.confirmUntil ?? -Infinity;
+    this.previous = data.previous ?? -1;
+    this.serial = data.serial ?? 0;
+  }
 }

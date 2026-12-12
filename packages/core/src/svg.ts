@@ -161,10 +161,13 @@ const DEFAULT_WEBKIT = () =>
 const allowed = new Set([
   "d",
   "fill",
+  "fill-rule",
   "stroke",
   "stroke-width",
   "stroke-linecap",
   "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
   "opacity",
   "cx",
   "cy",
@@ -233,6 +236,8 @@ export function createSvgRenderer(
   let overSvg: SVGSVGElement | null = null;
   let overBody: SVGGElement | null = null;
   const nodes = new Map<string, SVGElement>();
+  const attrCache = new WeakMap<Element, Map<string, string>>();
+  let lastViewBoxAttr = "0 0 320 320";
   let currentFrame: Frame | undefined;
   const makeSlot = (): GpuSlot => ({
     fo: null,
@@ -532,10 +537,12 @@ export function createSvgRenderer(
         /url\s*\(/i.test(String(value))
       )
         throw new Error("Unsafe graphic attribute");
-    if (inMask && (shape.mask || shape.paint))
+    if (inMask && (shape.mask || shape.clipPath || shape.paint))
       throw new Error("Nested resource references are not supported");
     if (shape.mask && resources.get(shape.mask)?.kind !== "mask")
       throw new Error("Unknown mask");
+    if (shape.clipPath && resources.get(shape.clipPath)?.kind !== "clipPath")
+      throw new Error("Unknown clipPath");
     if (
       Object.keys(shape.paint ?? {}).some((k) => k !== "fill" && k !== "stroke")
     )
@@ -553,13 +560,31 @@ export function createSvgRenderer(
     if (shape.transform)
       attrs.transform = `matrix(${shape.transform.join(" ")})`;
     if (shape.mask) attrs.mask = `url(#${localId(shape.mask)})`;
+    if (shape.clipPath) attrs["clip-path"] = `url(#${localId(shape.clipPath)})`;
     for (const [key, id] of Object.entries(shape.paint ?? {}))
       attrs[key] = `url(#${localId(id)})`;
-    for (const key of node.getAttributeNames())
-      if (!(key in attrs)) node.removeAttribute(key);
-    for (const [key, value] of Object.entries(attrs))
-      if (node.getAttribute(key) !== String(value))
-        node.setAttribute(key, String(value));
+    let cached = attrCache.get(node);
+    if (!cached) {
+      cached = new Map<string, string>();
+      for (const existing of node.getAttributeNames()) {
+        const v = node.getAttribute(existing);
+        if (v !== null) cached.set(existing, v);
+      }
+      attrCache.set(node, cached);
+    }
+    for (const key of cached.keys()) {
+      if (!(key in attrs)) {
+        node.removeAttribute(key);
+        cached.delete(key);
+      }
+    }
+    for (const [key, value] of Object.entries(attrs)) {
+      const str = String(value);
+      if (cached.get(key) !== str) {
+        node.setAttribute(key, str);
+        cached.set(key, str);
+      }
+    }
   }
   function render(frame: Frame) {
     if (dead) throw new Error("Renderer is destroyed");
@@ -579,6 +604,13 @@ export function createSvgRenderer(
         const names = new Set<string>();
         for (const shape of resource.shapes) {
           if (names.has(shape.id)) throw new Error("Duplicate mask shape id");
+          names.add(shape.id);
+          validateShape(shape, resources, true);
+        }
+      } else if (resource.kind === "clipPath") {
+        const names = new Set<string>();
+        for (const shape of resource.shapes) {
+          if (names.has(shape.id)) throw new Error("Duplicate clipPath shape id");
           names.add(shape.id);
           validateShape(shape, resources, true);
         }
@@ -654,7 +686,11 @@ export function createSvgRenderer(
       box.height <= 0
     )
       throw new Error("Invalid viewBox");
-    svg.setAttribute("viewBox", `${box.x} ${box.y} ${box.width} ${box.height}`);
+    const vbAttr = `${box.x} ${box.y} ${box.width} ${box.height}`;
+    if (vbAttr !== lastViewBoxAttr) {
+      svg.setAttribute("viewBox", vbAttr);
+      lastViewBoxAttr = vbAttr;
+    }
     const fragment = document.createDocumentFragment();
     for (const resource of resources.values()) {
       const node = document.createElementNS(NS, resource.kind);
@@ -664,6 +700,13 @@ export function createSvgRenderer(
         node.setAttribute("maskContentUnits", "userSpaceOnUse");
         for (const [key, value] of Object.entries(box))
           node.setAttribute(key, String(value));
+        for (const shape of resource.shapes) {
+          const child = document.createElementNS(NS, shape.kind);
+          paint(child, shape);
+          node.append(child);
+        }
+      } else if (resource.kind === "clipPath") {
+        node.setAttribute("clipPathUnits", "userSpaceOnUse");
         for (const shape of resource.shapes) {
           const child = document.createElementNS(NS, shape.kind);
           paint(child, shape);
@@ -1005,6 +1048,8 @@ export function createSvgRenderer(
     if (debug) renderMountDebug(debugLayer, frame);
   }
   return {
+    kind: "svg" as const,
+    element: svg,
     svg,
     render,
     hitTest(clientX: number, clientY: number): import("./clicks.js").ClickHit {

@@ -137,6 +137,143 @@ export function AiImportDialog({
   );
 }
 
+const SAMPLE_PATCH_PLACEHOLDER = `{
+  "version": 1,
+  "note": "换日落渐层丝绒、柔和描边并戴圆眼镜",
+  "skin": {
+    "variants": { "material": "velvet", "hands": "paws" },
+    "surface": {
+      "gradient": {
+        "kind": "linear",
+        "angle": 110,
+        "stops": [
+          { "offset": 0, "color": "#ff9a76" },
+          { "offset": 0.55, "color": "#f26b6b" },
+          { "offset": 1, "color": "#7b4b94" }
+        ]
+      },
+      "params": { "sheen": 1.35, "outlineWidth": 2.2, "outlineColor": "#3a1e38" }
+    }
+  },
+  "attachments": {
+    "wear": [{ "type": "round-glasses" }]
+  }
+}`;
+
+export function AiPatchDialog({
+  triggerLabel = "增量微调 Patch",
+  triggerId = "project-ai-patch",
+  triggerClassName = "ai-import-inline-btn",
+  onApplied,
+}: {
+  triggerLabel?: string;
+  triggerId?: string;
+  triggerClassName?: string;
+  onApplied?: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [summaryText, setSummaryText] = useState("");
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      model.applyPatchJsonText(text);
+      setError("");
+      setText("");
+      dialog.current?.close();
+      onApplied?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <>
+      <button
+        id={triggerId}
+        type="button"
+        className={triggerClassName}
+        onClick={() => {
+          setError("");
+          setSummaryText(model.describeCurrentCreature().text);
+          dialog.current?.showModal();
+        }}
+      >
+        <Sparkles size={14} />
+        {triggerLabel}
+      </button>
+      <dialog ref={dialog} className="create-pet-dialog ai-import-dialog">
+        <form onSubmit={submit}>
+          <div className="panel-heading">
+            <span>应用 AI 增量 Patch</span>
+            <button
+              type="button"
+              aria-label="关闭增量微调"
+              onClick={() => dialog.current?.close()}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <p className="ai-import-hint">
+            只修改 JSON 中声明的字段，自动保留未改动的基础轮廓、涂鸦与饰品。
+          </p>
+          {summaryText && (
+            <pre className="ai-patch-summary" aria-label="当前宠物状态摘要">
+              {summaryText}
+            </pre>
+          )}
+          <div className="ai-import-toolbar">
+            <button
+              type="button"
+              className="ai-mini-btn"
+              onClick={() => void model.copyAiPatchPrompt()}
+            >
+              <Copy size={12} />
+              复制状态 + Patch 提示词
+            </button>
+            <button
+              type="button"
+              className="ai-mini-btn"
+              onClick={() => {
+                setText(SAMPLE_PATCH_PLACEHOLDER);
+                setError("");
+              }}
+            >
+              填入示例 Patch
+            </button>
+          </div>
+          <textarea
+            id={triggerId + "-textarea"}
+            className="ai-json-textarea"
+            rows={9}
+            spellCheck={false}
+            placeholder={SAMPLE_PATCH_PLACEHOLDER}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (error) setError("");
+            }}
+          />
+          {error && (
+            <p className="ai-import-error" role="alert">
+              应用失败：{error}
+            </p>
+          )}
+          <button
+            id={triggerId + "-submit"}
+            className="create-pet-submit"
+            type="submit"
+          >
+            应用增量修改并预览
+          </button>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
 export function CreatePet() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selectedSpecId, setSelectedSpecId] = useState<string>("default");

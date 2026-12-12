@@ -347,6 +347,44 @@ h1,h2,h3,p {margin:0}
  .preset-tile .pet-thumbnail {width:44px;height:40px}
 }
 
+.body-fill-picker {display:flex;flex-direction:column;gap:8px;margin-bottom:2px}
+.body-gradient-swatches {padding-top:8px;border-top:1px dashed var(--studio-line)}
+.gradient-custom-trigger {display:inline-flex;align-items:center;justify-content:center;gap:5px;width:100%;height:28px;border:1px dashed var(--studio-line);border-radius:8px;background:transparent;color:var(--studio-muted);font-size:11px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.gradient-custom-trigger:hover {background:var(--studio-desk);color:var(--studio-ink);border-color:rgb(0 0 0 / 22%)}
+.gradient-editor-card {display:flex;flex-direction:column;gap:9px;padding:10px;border:1px solid var(--studio-line);border-radius:12px;background:var(--studio-desk)}
+.gradient-preview-bar {width:100%;height:12px;border-radius:999px;box-shadow:inset 0 0 0 1px rgb(0 0 0 / 12%)}
+.gradient-editor-row {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.gradient-kind-seg {flex:0 0 auto;display:grid;grid-template-columns:repeat(2,auto);background:var(--studio-paper);margin-bottom:0}
+.gradient-kind-seg button {padding:0 8px;height:24px;font-size:11px;white-space:nowrap}
+.gradient-stops-bar {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.gradient-stop-chip {position:relative;display:inline-flex;align-items:center}
+.gradient-stop-pill {width:32px;height:24px;padding:0;border:0;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px rgb(0 0 0 / 15%);transition:transform .12s,box-shadow .12s}
+.gradient-stop-pill:hover {transform:scale(1.06)}
+.gradient-stop-pill[aria-pressed="true"] {box-shadow:inset 0 0 0 1px rgb(255 255 255 / 35%),0 0 0 2px var(--studio-desk),0 0 0 3.5px var(--studio-accent)}
+.gradient-stop-num {font:700 10px/1 ui-monospace,monospace;color:#fff;text-shadow:0 1px 2px rgb(0 0 0 / 48%)}
+.gradient-stop-remove {position:absolute;top:-5px;right:-5px;width:14px;height:14px;padding:0;border:1px solid var(--studio-line);border-radius:999px;background:var(--studio-paper);color:var(--studio-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .12s,color .12s}
+.gradient-stop-chip:hover .gradient-stop-remove,.gradient-stop-chip:focus-within .gradient-stop-remove {opacity:1}
+.gradient-stop-remove:hover {color:var(--studio-ink)}
+.gradient-stop-add {width:26px;height:24px;padding:0;border:1px dashed var(--studio-line);border-radius:7px;background:var(--studio-paper);color:var(--studio-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:color .12s,border-color .12s}
+.gradient-stop-add:hover {color:var(--studio-ink);border-color:rgb(0 0 0 / 28%)}
+.gradient-wheel-stage {display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 0}
+.gradient-wheel-wrap {position:relative;width:168px;height:168px;flex-shrink:0}
+.gradient-wheel-canvas {display:block;width:168px;height:168px;border-radius:50%;cursor:crosshair;touch-action:none;filter:drop-shadow(0 2px 6px rgb(0 0 0 / 9%))}
+.gradient-wheel-overlay {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.gradient-wheel-hint {font-size:10px;color:var(--studio-muted);text-align:center;line-height:1.35}
+.color-list .gradient-range-row {display:grid;grid-template-columns:28px 1fr 34px;align-items:center;gap:8px;font-size:11px;color:var(--studio-muted)}
+.color-list .gradient-range-row input[type="range"] {width:100%;margin:0;accent-color:var(--studio-accent);cursor:pointer}
+.color-list .gradient-range-row .gradient-lightness-range {appearance:none;height:6px;border-radius:999px;box-shadow:inset 0 0 0 1px rgb(0 0 0 / 12%)}
+.color-list .gradient-range-row .gradient-lightness-range::-webkit-slider-thumb {appearance:none;width:14px;height:14px;border-radius:50%;background:var(--studio-paper);border:2px solid var(--studio-accent);box-shadow:0 1px 2px rgb(0 0 0 / 16%);cursor:pointer}
+.color-list .gradient-range-row output {font:10px ui-monospace,monospace;color:var(--studio-ink);text-align:right}
+@media (max-width:800px) {
+ .gradient-stop-remove {opacity:1}
+}
+.surface-tune-group {display:flex;flex-direction:column;gap:6px}
+.surface-tune-head {display:flex;align-items:center;justify-content:space-between}
+.surface-tune-reset {border:0;background:transparent;color:var(--studio-muted);font-size:11px;cursor:pointer;padding:0 2px}
+.surface-tune-reset:hover {color:var(--studio-ink)}
+.ai-patch-summary {margin:0;padding:8px 10px;border:1px solid var(--studio-line);border-radius:10px;background:var(--studio-desk);color:var(--studio-ink);font-size:11px;line-height:1.45;font-family:ui-monospace,monospace;white-space:pre-wrap;max-height:130px;overflow-y:auto}
 /* Interactive SDK Playground (/playground) — same quiet monochrome workshop grammar */
 .playground {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 288px;overflow:hidden;background:var(--studio-desk)}
 .playground-stage-wrap {min-width:0;min-height:0;padding:16px;display:flex;flex-direction:column}
@@ -354,7 +392,8 @@ h1,h2,h3,p {margin:0}
 .playground-top-bar {position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:6;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 24px);padding:4px 6px;border:1px solid var(--studio-line);border-radius:999px;background:rgb(255 255 255 / 92%);backdrop-filter:blur(8px);box-shadow:0 4px 14px rgb(0 0 0 / 5%);overflow-x:auto;scrollbar-width:none}
 .playground-top-bar::-webkit-scrollbar {display:none}
 .playground-top-bar i {height:12px;border-left:1px solid var(--studio-line);margin-inline:2px;flex-shrink:0}
-.playground-actor {position:absolute;top:0;left:0;width:236px;height:236px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;will-change:transform}
+.playground-actor {position:absolute;top:0;left:0;width:236px;height:236px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;will-change:transform;z-index:2}
+.playground-actor-shadow {position:absolute;top:0;left:0;border-radius:999px;background:radial-gradient(ellipse at center,rgb(0 0 0 / 28%) 0%,rgb(0 0 0 / 10%) 56%,transparent 76%);pointer-events:none;opacity:0;will-change:transform,opacity;z-index:1}
 .playground-actor:active {cursor:grabbing}
 .playground-pet-host {width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 .playground-pet-host>svg {width:100%;height:100%}
@@ -376,9 +415,16 @@ h1,h2,h3,p {margin:0}
 .pg-section-head svg {color:var(--studio-muted)}
 .pg-btn-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .pg-chip-btn {display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 8px;border:1px solid var(--studio-line);border-radius:8px;background:var(--studio-paper);color:var(--studio-ink);font-size:11px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,color .15s;white-space:nowrap}
-.pg-chip-btn:hover:not(:disabled) {background:var(--studio-desk);border-color:var(--studio-selection-border)}
+.pg-chip-btn:hover:not(:disabled):not([aria-pressed="true"]) {background:var(--studio-desk);border-color:var(--studio-selection-border)}
 .pg-chip-btn[aria-pressed="true"] {background:var(--studio-accent);border-color:var(--studio-accent);color:var(--studio-paper)}
+.pg-chip-btn[aria-pressed="true"]:hover:not(:disabled) {opacity:.9}
 .pg-chip-btn:disabled {opacity:.42;cursor:not-allowed}
+.pg-renderer-seg {display:inline-flex;align-items:center;gap:2px}
+.pg-renderer-seg .prop-stage-btn[aria-pressed="true"] {background:var(--studio-accent);border-color:var(--studio-accent);color:var(--studio-paper)}
+.pg-slider-row {display:grid;grid-template-columns:auto 1fr 34px;align-items:center;gap:8px;font-size:11px;color:var(--studio-muted)}
+.pg-slider-row label {white-space:nowrap;font-weight:500;color:var(--studio-ink)}
+.pg-slider-row input[type="range"] {width:100%;accent-color:var(--studio-accent);cursor:pointer;height:4px}
+.pg-slider-row span {text-align:right;font-variant-numeric:tabular-nums;font-size:10px}
 @media (max-width:800px) {
  .playground {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(260px,1.12fr) minmax(180px,1fr)}
  .playground-stage-wrap {padding:10px 12px 6px}

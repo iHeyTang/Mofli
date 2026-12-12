@@ -15,7 +15,7 @@ export interface HeadMountInput {
  sideAnchors?:readonly [readonly [number,number],readonly [number,number]];
 }
 /** Semantic head-local, host-relative, and stage-stable interactive prop mounts. */
-export const headMountCapabilities = Object.fromEntries(["body.pattern","head.crown","head.sides","head.forehead","head.eyes","head.cheeks","head.mouth","head.lower.front","head.lower.sides","character.orbit","character.prop"].map(id=>[id,{kind:"frame" as const,version:1 as const}]));
+export const headMountCapabilities = Object.fromEntries(["body.pattern","face.eyes","head.crown","head.sides","head.forehead","head.eyes","head.cheeks","head.mouth","head.lower.front","head.lower.sides","character.orbit","character.prop"].map(id=>[id,{kind:"frame" as const,version:1 as const}]));
 export function headMounts(input:HeadMountInput):MountFrames {
  const {center,radius,top,bottom,gaze}=input;
  const basis=headBasis(gaze),visibility=Math.max(0,Math.min(1,input.visibility));
@@ -71,6 +71,7 @@ export function headMounts(input:HeadMountInput):MountFrames {
  };
  return {
   'body.pattern':{...at(0,0,1,true),members:{left:leftEye,right:rightEye}},
+  'face.eyes':eyes,
   'head.sides':sides,
   'head.forehead':at(0,-Math.min(.62,top/radius*.62),Math.sqrt(1-Math.min(.62,top/radius*.62)**2),true),
   'head.eyes':eyes,

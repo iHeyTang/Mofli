@@ -11,10 +11,32 @@ import {
   starHalo,
   propBoba,
   propMagicWand,
+  kitsuneTail,
+  flowingRibbon,
+  signalAntenna,
   starHaloData,
   propBobaData,
   propMagicWandData,
+  kitsuneTailData,
+  flowingRibbonData,
+  signalAntennaData,
 } from './declarative-pack.js';
+import {
+  customEyes,
+  customEyesData,
+  eyesSparkle,
+  eyesCat,
+  eyesButton,
+  eyesStar,
+  eyesVisor,
+  eyesKaomoji,
+  eyesSparkleData,
+  eyesCatData,
+  eyesButtonData,
+  eyesStarData,
+  eyesVisorData,
+  eyesKaomojiData,
+} from './eyes-pack.js';
 import {
   deskProps,
   deskPack,
@@ -76,9 +98,31 @@ export {
   starHalo,
   propBoba,
   propMagicWand,
+  kitsuneTail,
+  flowingRibbon,
+  signalAntenna,
   starHaloData,
   propBobaData,
   propMagicWandData,
+  kitsuneTailData,
+  flowingRibbonData,
+  signalAntennaData,
+};
+export {
+  customEyes,
+  customEyesData,
+  eyesSparkle,
+  eyesCat,
+  eyesButton,
+  eyesStar,
+  eyesVisor,
+  eyesKaomoji,
+  eyesSparkleData,
+  eyesCatData,
+  eyesButtonData,
+  eyesStarData,
+  eyesVisorData,
+  eyesKaomojiData,
 };
 export {
   deskProps,
@@ -118,7 +162,7 @@ export {
   type DefineStagePropOptions,
   type DefineExtraPropOptions,
 };
-export const grovePack=defineResourcePack({id:'mofli.grove',version:1,rigs:[bloubRig],skins:[doughSkin,beanSkin,stoneSkin,bloubSkin],attachments:[...parts,...deskProps,...declarativeAttachments]});
+export const grovePack=defineResourcePack({id:'mofli.grove',version:1,rigs:[bloubRig],skins:[doughSkin,beanSkin,stoneSkin,bloubSkin],attachments:[...parts,...deskProps,...declarativeAttachments,...customEyes]});
 export default grovePack;
 
 export { companionActions, companionMotion, type CompanionActionId } from "./rigs/companion-actions.js";

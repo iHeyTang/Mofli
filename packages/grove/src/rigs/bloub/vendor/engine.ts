@@ -1,5 +1,5 @@
 import { headReaction } from '../../head-interaction.js';
-import type { ClickReaction } from '@mofli/core';
+import type { ClickReaction, FaceTelemetry } from '@mofli/core';
 import {headMounts,type MountFrames} from "@mofli/core";
 import {projectHead} from "../head-projection.js";
 import {blendEyeComponent,resolveEyeComponent} from "../eye-component.js";
@@ -38,6 +38,7 @@ export interface RenderedEye {
 
 export interface BotFrame {
   mounts?: MountFrames
+  face?: FaceTelemetry
   bodyPath: string
   bodyAlpha: number
   eyes: RenderedEye[]
@@ -471,7 +472,7 @@ export class BotEngine {
     if (STATE_BY_ID.get(id)?.blinkIn) this.blinkAt = now
   }
 
-  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction; petting?: number; pettingX?: number; sleepiness?: number; audioLevel?: number; audioPulse?: number; propReaction?: { active: boolean; headPitch: number; headSway: number; bodyBounce: number; phase: number; faceWeights: { focused: number; excited: number; cozy: number; strain: number } }; bodyPhysics?: { active: boolean; offsetX: number; offsetY: number; rollDeg: number; squash: number; contactX: number; contactY: number; contactDepth: number; contacts?: readonly { nx: number; ny: number; depth: number }[] } }): BotFrame {
+  sample(now: number, interaction?: { look: { x: number; y: number }; attention: number; pressed: boolean; reaction: number; click?: ClickReaction; petting?: number; pettingX?: number; sleepiness?: number; audioLevel?: number; audioPulse?: number; propReaction?: { active: boolean; headPitch: number; headSway: number; bodyBounce: number; phase: number; faceWeights: { focused: number; excited: number; cozy: number; strain: number } }; bodyPhysics?: { active: boolean; offsetX: number; offsetY: number; rollDeg: number; squash: number; contactX: number; contactY: number; contactDepth: number; contacts?: readonly { nx: number; ny: number; depth: number }[]; locomotionLookX?: number; locomotionLookY?: number } }): BotFrame {
     const response = headReaction(interaction?.click, interaction?.reaction ?? -1, false);
     const R = this.scale
     const def = STATE_BY_ID.get(this.cur)!
@@ -587,6 +588,19 @@ export class BotEngine {
     }
     if (bodyPhysics?.active) {
       gaze.roll += bodyPhysics.rollDeg;
+      const locX = bodyPhysics.locomotionLookX ?? 0;
+      const locY = bodyPhysics.locomotionLookY ?? 0;
+      const locMag = clamp(Math.hypot(locX, locY));
+      if (locMag > 0.005) {
+        // S-curve priority blend so eyes glide gently into the jump/travel direction without an abrupt snap,
+        // while still cleanly overriding stale idle or cursor gaze at full motion!
+        const s = locMag * locMag * (3 - 2 * locMag);
+        const locBlend = s * 0.94;
+        const targetYaw = clamp(locX, -1, 1) * 34;
+        const targetPitch = -clamp(locY, -1, 1) * 22;
+        gaze.yaw = lerp(gaze.yaw, targetYaw, locBlend);
+        gaze.pitch = lerp(gaze.pitch, targetPitch, locBlend);
+      }
       if (maxContactDepth > 0.002) {
         gaze.roll += clamp(-netContactX, -1.2, 1.2) * 8.5;
       }
@@ -703,6 +717,14 @@ export class BotEngine {
       radiusAtAngle(sil.radii, Math.atan2(y, x) - sil.rot)
 
     const eyes: RenderedEye[] = []
+    const eyeOpen = [1, 1] as [number, number]
+    const eyeSmile = [0, 0] as [number, number]
+    const eyeHeart = [0, 0] as [number, number]
+    const eyeTilt = [0, 0] as [number, number]
+    const eyePupil = [1, 1] as [number, number]
+    const eyePupilOffsetX = [0, 0] as [number, number]
+    const eyePupilOffsetY = [0, 0] as [number, number]
+    const isClassicHappy = expr?.id === 'heureux' || expr?.id === 'hilare'
     if (pose.eyeAlpha > 0.01) {
       const poses = eyePoses(gaze, R, pose.split)
       for (let i = 0; i < 2; i++) {
@@ -759,6 +781,19 @@ export class BotEngine {
           smileArc > 0 && !cfg.eyeHeart
             ? (cfg.pupilAlpha ?? 1) * (1 - clamp((smileArc - 0.12) / 0.55))
             : cfg.pupilAlpha;
+        eyeOpen[i] = Math.max(0, Math.min(1.45, k * (1 + prExcited * 0.14)))
+        eyeSmile[i] = clamp(
+          Math.max(
+            smileArc,
+            (effBend ?? 0) > 0.02 ? (effBend ?? 0) / 0.105 : 0,
+            isClassicHappy && !cfg.eyeHeart ? 0.9 : 0,
+          ),
+        )
+        eyeHeart[i] = clamp(Math.max(cfg.heart ?? 0, cfg.eyeHeart ?? 0))
+        eyeTilt[i] = Math.max(-1, Math.min(1, ((cfg.tilt ?? 0) + propTilt) / 28))
+        eyePupil[i] = Math.max(0.35, Math.min(1.7, (cfg.pupil ?? 1) * (1 + prExcited * 0.16 - prStrain * 0.12)))
+        eyePupilOffsetX[i] = cfg.pupilX ?? 0
+        eyePupilOffsetY[i] = cfg.pupilY ?? 0
         eyes.push({
           ...(effLid ? {lid:effLid} : {}),
           ...(expr?.character ? {geometry:{w:effW*R,h:effH*R,bend:(effBend??0)*R,curve:effCurveWeight??(effBend?1:0),heart:cfg.eyeHeart??0}} : {}),
@@ -812,6 +847,34 @@ export class BotEngine {
       ];
     };
     Object.defineProperty(result,'mounts',{value:headMounts({center:{x:sil.cx*R,y:sil.cy*R},radius:mountRadius,top:radiusAtAngle(pose.sil.radii,-Math.PI/2)*R*Math.abs(sil.sy),bottom:Math.max(...this.pts.map(p=>p.y)),visibility:pose.headProjection??0,gaze,eyeSplit:pose.split,eyeOffset:{x:(decalage.x-pose.sil.cx)*R,y:(decalage.y-pose.sil.cy)*R},eyeFit:[bodyRadius(mountEyes[0].x,mountEyes[0].y)*fitScale,bodyRadius(mountEyes[1].x,mountEyes[1].y)*fitScale],sideAnchors:[sideAnchor(-2.3736478),sideAnchor(-0.7679449)]})});
+    const baseYaw = expr?.gaze.yaw ?? 0;
+    const basePitch = expr?.gaze.pitch ?? 0;
+    const faceLookX = Math.max(-1, Math.min(1, (gaze.yaw - baseYaw) / 26 + (eyePupilOffsetX[0] + eyePupilOffsetX[1]) * 0.14));
+    const faceLookY = Math.max(-1, Math.min(1, -(gaze.pitch - basePitch) / 22 + (eyePupilOffsetY[0] + eyePupilOffsetY[1]) * 0.14));
+    const baseMood =
+      this.cur === "wink"
+        ? "wink"
+        : this.cur === "wide"
+          ? "surprised"
+          : "neutral";
+    const faceTelemetry: FaceTelemetry = {
+      openLeft: eyeOpen[0],
+      openRight: eyeOpen[1],
+      smileLeft: eyeSmile[0],
+      smileRight: eyeSmile[1],
+      heartLeft: eyeHeart[0],
+      heartRight: eyeHeart[1],
+      tiltLeft: eyeTilt[0],
+      tiltRight: eyeTilt[1],
+      lookX: faceLookX,
+      lookY: faceLookY,
+      pupilScale: (eyePupil[0] + eyePupil[1]) * 0.5,
+      scaleX: 1,
+      scaleY: 1,
+      alpha: clamp(pose.eyeAlpha),
+      mood: baseMood,
+    };
+    Object.defineProperty(result, "face", { value: faceTelemetry });
     return result;
   }
 }

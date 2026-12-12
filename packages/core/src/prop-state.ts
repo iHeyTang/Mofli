@@ -397,6 +397,38 @@ export class PropStateTracker {
       active: raw.active,
     };
   }
+
+  snapshot() {
+    return {
+      specs: this.getSpecs(),
+      state: this.state,
+      previousState: this.previousState ?? null,
+      changedAt: this.changedAt,
+      fromIntensity: this.fromIntensity,
+      targetIntensity: this.targetIntensity,
+      fromTempo: this.fromTempo,
+      targetTempo: this.targetTempo,
+      fromHz: this.fromHz,
+      targetHz: this.targetHz,
+      phaseBase: this.phaseBase,
+      duration: this.duration ?? null,
+    };
+  }
+
+  restore(data: ReturnType<PropStateTracker["snapshot"]>) {
+    this.setSpecs(data.specs);
+    this.state = data.state || "idle";
+    this.previousState = data.previousState ?? undefined;
+    this.changedAt = data.changedAt ?? -100;
+    this.fromIntensity = data.fromIntensity ?? 0;
+    this.targetIntensity = data.targetIntensity ?? 0;
+    this.fromTempo = data.fromTempo ?? 1;
+    this.targetTempo = data.targetTempo ?? 1;
+    this.fromHz = data.fromHz ?? 0;
+    this.targetHz = data.targetHz ?? 0;
+    this.phaseBase = data.phaseBase ?? 0;
+    this.duration = data.duration ?? undefined;
+  }
 }
 
 function cueWeights(cue: PropFaceCue | undefined) {

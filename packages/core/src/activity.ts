@@ -789,4 +789,75 @@ export class InputActivityTracker {
       active,
     };
   }
+
+  snapshot() {
+    return structuredClone({
+      left: this.left,
+      right: this.right,
+      keyTimes: this.keyTimes,
+      keyPops: this.keyPops,
+      nextPopId: this.nextPopId,
+      lastKeyAt: this.lastKeyAt,
+      lastKeyPos: this.lastKeyPos ?? null,
+      lastKeyAccent: this.lastKeyAccent ?? null,
+      celebratePeak: this.celebratePeak,
+      celebrateAt: this.celebrateAt,
+      recoilPeak: this.recoilPeak,
+      recoilAt: this.recoilAt,
+      pointerFrom: this.pointerFrom,
+      pointerTarget: this.pointerTarget,
+      pointerAt: this.pointerAt,
+      lastPointerAt: this.lastPointerAt,
+      ptrWeightFrom: this.ptrWeightFrom,
+      ptrWeightTarget: this.ptrWeightTarget,
+      ptrWeightAt: this.ptrWeightAt,
+      mouseLeft: this.mouseLeft,
+      mouseRight: this.mouseRight,
+      scrollPeak: this.scrollPeak,
+      scrollAt: this.scrollAt,
+      privacyActive: this.privacyActive,
+      privacyFrom: this.privacyFrom,
+      privacyTarget: this.privacyTarget,
+      privacyAt: this.privacyAt,
+      engageFrom: this.engageFrom,
+      engageTarget: this.engageTarget,
+      engageAt: this.engageAt,
+      engageHoldUntil: this.engageHoldUntil,
+    });
+  }
+
+  restore(data: ReturnType<InputActivityTracker["snapshot"]>) {
+    const c = structuredClone(data);
+    this.left = c.left ?? createHandTrack(REST_LEFT_POS);
+    this.right = c.right ?? createHandTrack(REST_RIGHT_POS);
+    this.keyTimes = c.keyTimes ?? [];
+    this.keyPops = c.keyPops ?? [];
+    this.nextPopId = c.nextPopId ?? 1;
+    this.lastKeyAt = c.lastKeyAt ?? -100;
+    this.lastKeyPos = c.lastKeyPos ?? undefined;
+    this.lastKeyAccent = c.lastKeyAccent ?? undefined;
+    this.celebratePeak = c.celebratePeak ?? 0;
+    this.celebrateAt = c.celebrateAt ?? -100;
+    this.recoilPeak = c.recoilPeak ?? 0;
+    this.recoilAt = c.recoilAt ?? -100;
+    this.pointerFrom = c.pointerFrom ?? { x: 0, y: 0 };
+    this.pointerTarget = c.pointerTarget ?? { x: 0, y: 0 };
+    this.pointerAt = c.pointerAt ?? -100;
+    this.lastPointerAt = c.lastPointerAt ?? -100;
+    this.ptrWeightFrom = c.ptrWeightFrom ?? 0;
+    this.ptrWeightTarget = c.ptrWeightTarget ?? 0;
+    this.ptrWeightAt = c.ptrWeightAt ?? -100;
+    this.mouseLeft = c.mouseLeft ?? createButtonTrack();
+    this.mouseRight = c.mouseRight ?? createButtonTrack();
+    this.scrollPeak = c.scrollPeak ?? 0;
+    this.scrollAt = c.scrollAt ?? -100;
+    this.privacyActive = Boolean(c.privacyActive);
+    this.privacyFrom = c.privacyFrom ?? 0;
+    this.privacyTarget = c.privacyTarget ?? 0;
+    this.privacyAt = c.privacyAt ?? -100;
+    this.engageFrom = c.engageFrom ?? 0;
+    this.engageTarget = c.engageTarget ?? 0;
+    this.engageAt = c.engageAt ?? -100;
+    this.engageHoldUntil = c.engageHoldUntil ?? -100;
+  }
 }

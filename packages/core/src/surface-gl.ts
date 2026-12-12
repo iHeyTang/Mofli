@@ -1,4 +1,5 @@
-import type { Shape, SurfaceMaterial, SurfaceMaterialKind } from "./index.js";
+import type { Shape, SurfaceGradient, SurfaceMaterial, SurfaceMaterialKind } from "./index.js";
+import { resolveSurfaceParams } from "./surface-style.js";
 
 const MAX_CONTOUR = 64;
 const MAX_PART_VERTS = 32;
@@ -270,6 +271,49 @@ vec2 paperPrintSurface(vec3 pLocal) {
 
 // --- Energy-conserving, color-faithful material lighting (shared by body & accessories) ---
 // Mid-face average luminance stays locked to baseLin so body color never shifts/bleaches!
+vec3 evalSurfaceGradientLinear(
+  int gKind,
+  int gCount,
+  vec3 gColors[4],
+  vec4 gOffsets,
+  vec4 gGeom,
+  vec2 gCoord,
+  vec3 fallbackLin
+) {
+  if (gKind == 0 || gCount < 2) return fallbackLin;
+  float t = 0.0;
+  if (gKind == 1) {
+    t = clamp(dot(gCoord, gGeom.xy) * 0.5 + 0.5, 0.0, 1.0);
+  } else {
+    t = clamp(length(gCoord - gGeom.xy) / max(0.15, gGeom.z), 0.0, 1.0);
+  }
+  vec3 c0 = srgbToLinear(gColors[0]);
+  vec3 c1 = srgbToLinear(gColors[1]);
+  vec3 c2 = srgbToLinear(gColors[2]);
+  vec3 c3 = srgbToLinear(gColors[3]);
+  float o0 = gOffsets.x;
+  float o1 = gOffsets.y;
+  float o2 = gOffsets.z;
+  float o3 = gOffsets.w;
+  if (t <= o0) return c0;
+  if (t <= o1 || gCount == 2) {
+    return mix(c0, c1, clamp((t - o0) / max(1e-4, o1 - o0), 0.0, 1.0));
+  }
+  if (t <= o2 || gCount == 3) {
+    return mix(c1, c2, clamp((t - o1) / max(1e-4, o2 - o1), 0.0, 1.0));
+  }
+  return mix(c2, c3, clamp((t - o2) / max(1e-4, o3 - o2), 0.0, 1.0));
+}
+
+vec3 applyShadingScale(vec3 baseLin, vec3 lit, float shadingScale) {
+  if (shadingScale < 0.999) return mix(baseLin, lit, clamp(shadingScale, 0.0, 1.0));
+  if (shadingScale > 1.001) {
+    vec3 ratio = lit / max(baseLin, vec3(0.004));
+    return baseLin * pow(max(ratio, vec3(0.01)), vec3(shadingScale));
+  }
+  return lit;
+}
+
 vec3 shadeMaterialLinear(
   int kind,
   vec3 N,
@@ -278,7 +322,9 @@ vec3 shadeMaterialLinear(
   float depth,
   vec3 baseLin,
   vec3 paperLin,
-  float detailWeight
+  float detailWeight,
+  float sheenScale,
+  float shadingScale
 ) {
   vec3 V = vec3(0.0, 0.0, 1.0);
   float NdotV = clamp(dot(N, V), 0.0, 1.0);
@@ -299,7 +345,7 @@ vec3 shadeMaterialLinear(
     float broadDiff = clamp((dot(N, L) + 0.62) / 1.62, 0.0, 1.0);
 
     vec3 deepShadow = pow(max(baseLin, vec3(0.0015)), vec3(1.18)) * 0.56;
-    vec3 lit = mix(deepShadow, baseLin * 1.04, wrapDiff * 0.72 + broadDiff * 0.28);
+    vec3 lit = applyShadingScale(baseLin, mix(deepShadow, baseLin * 1.04, wrapDiff * 0.72 + broadDiff * 0.28), shadingScale);
 
     // Symmetric tuft modulation (mean ~1.00 so perceived hue/brightness stay faithful)
     lit *= mix(1.0, mix(0.84, 1.14, h0), detailWeight);
@@ -308,10 +354,10 @@ vec3 shadeMaterialLinear(
     float fresnel = pow(1.0 - NdotV, 2.75);
     float microSheen = pow(1.0 - clamp(dot(Nf, V), 0.0, 1.0), 2.3) * (0.45 + 0.55 * h0) * detailWeight;
     vec3 sheenColor = mix(baseLin * 1.50 + vec3(0.016), vec3(0.96, 0.94, 0.91), mix(0.07, 0.20, darkGuard));
-    lit += sheenColor * (fresnel * 0.24 + microSheen * 0.07);
+    lit += sheenColor * (fresnel * 0.24 + microSheen * 0.07) * sheenScale;
 
     float bounce = smoothstep(0.28, 0.96, N.y) * fresnel;
-    lit += mix(baseLin, paperLin, 0.30) * bounce * mix(0.03, 0.09, darkGuard);
+    lit += mix(baseLin, paperLin, 0.30) * bounce * mix(0.03, 0.09, darkGuard) * sheenScale;
     return lit;
   }
 
@@ -336,12 +382,12 @@ vec3 shadeMaterialLinear(
     woolBase = mix(woolBase, fiberTint, f0.y * 0.16 * detailWeight);
 
     vec3 deepShadow = pow(max(woolBase, vec3(0.0015)), vec3(1.16)) * 0.60;
-    vec3 col = mix(deepShadow, woolBase * 1.03, wrapDiff * 0.68 + broadDiff * 0.32);
+    vec3 col = applyShadingScale(woolBase, mix(deepShadow, woolBase * 1.03, wrapDiff * 0.68 + broadDiff * 0.32), shadingScale);
     col *= mix(1.0, mix(0.89, 1.09, f0.x), detailWeight);
 
     float rim = pow(1.0 - NdotV, 2.8);
-    col += mix(baseLin * 1.15 + vec3(0.016), vec3(0.90, 0.88, 0.85), mix(0.07, 0.18, darkGuard)) * rim * 0.17;
-    col += mix(baseLin, paperLin, 0.35) * smoothstep(0.28, 0.96, N.y) * mix(0.02, 0.07, darkGuard);
+    col += mix(baseLin * 1.15 + vec3(0.016), vec3(0.90, 0.88, 0.85), mix(0.07, 0.18, darkGuard)) * rim * 0.17 * sheenScale;
+    col += mix(baseLin, paperLin, 0.35) * smoothstep(0.28, 0.96, N.y) * mix(0.02, 0.07, darkGuard) * sheenScale;
     return col;
   }
 
@@ -360,18 +406,18 @@ vec3 shadeMaterialLinear(
     // Real velvet absorbs straight-on light deeply and blooms silkily along curved grazing angles
     float napTone = mix(0.88, 1.10, v0.y * 0.65 + v0.x * 0.35);
     vec3 deepCore = pow(max(baseLin, vec3(0.0015)), vec3(1.20)) * 0.52;
-    vec3 lit = mix(deepCore, baseLin * 0.96, wrapDiff * 0.65 + broadDiff * 0.35);
+    vec3 lit = applyShadingScale(baseLin, mix(deepCore, baseLin * 0.96, wrapDiff * 0.65 + broadDiff * 0.35), shadingScale);
     lit *= mix(1.0, napTone, detailWeight);
 
     // Signature Charlie velvet bloom (broad, luminous, color-rich grazing shimmer)
     float graze = pow(1.0 - clamp(dot(Nv, V), 0.0, 1.0), 1.95);
     float directionalSheen = graze * (0.55 + 0.45 * clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0));
     vec3 sheenTint = mix(baseLin * 1.95 + vec3(0.032), vec3(0.97, 0.95, 0.93), mix(0.14, 0.30, darkGuard));
-    lit += sheenTint * directionalSheen * 0.34;
+    lit += sheenTint * directionalSheen * 0.34 * sheenScale;
 
     // Subtle soft secondary micro-nap shimmer
     float microRim = pow(1.0 - NdotV, 3.4);
-    lit += mix(baseLin * 1.3 + vec3(0.018), paperLin, 0.25) * microRim * 0.14;
+    lit += mix(baseLin * 1.3 + vec3(0.018), paperLin, 0.25) * microRim * 0.14 * sheenScale;
     return lit;
   }
 
@@ -390,17 +436,17 @@ vec3 shadeMaterialLinear(
 
     // Warm, rich matte clay shadows (like studio-lit stop-motion clay animation)
     vec3 warmShadow = pow(max(baseLin, vec3(0.0015)), vec3(1.18)) * vec3(0.60, 0.56, 0.53);
-    vec3 col = mix(warmShadow, baseLin * 1.07, diff * 0.68 + broad * 0.32);
+    vec3 col = applyShadingScale(baseLin, mix(warmShadow, baseLin * 1.07, diff * 0.68 + broad * 0.32), shadingScale);
 
     // Subtle dry clay mineral variation + tiny warm skin-soft waxiness (very wide, NEVER glossy!)
     col *= mix(1.0, mix(0.95, 1.05, c0.y), detailWeight);
     float softWax = pow(clamp(dot(Nc, H), 0.0, 1.0), 7.5) * 0.065;
-    col += mix(baseLin * 1.25 + vec3(0.015), vec3(0.98, 0.96, 0.93), 0.28) * softWax;
+    col += mix(baseLin * 1.25 + vec3(0.015), vec3(0.98, 0.96, 0.93), 0.28) * softWax * sheenScale;
 
     // Warm tabletop bounce light + gentle clay rim lift
     float rim = pow(1.0 - NdotV, 2.9);
-    col += mix(baseLin * 1.20 + vec3(0.016), paperLin, 0.32) * rim * 0.14;
-    col += mix(baseLin, paperLin, 0.38) * smoothstep(0.25, 0.95, N.y) * mix(0.04, 0.11, darkGuard);
+    col += mix(baseLin * 1.20 + vec3(0.016), paperLin, 0.32) * rim * 0.14 * sheenScale;
+    col += mix(baseLin, paperLin, 0.38) * smoothstep(0.25, 0.95, N.y) * mix(0.04, 0.11, darkGuard) * sheenScale;
     return col;
   }
 
@@ -419,19 +465,19 @@ vec3 shadeMaterialLinear(
 
     // Clean industrial soft-touch shading — rich sculptural gradient, zero noisy texture
     vec3 deepShadow = pow(max(baseLin, vec3(0.0015)), vec3(1.18)) * 0.54;
-    vec3 col = mix(deepShadow, baseLin * 1.05, diff);
+    vec3 col = applyShadingScale(baseLin, mix(deepShadow, baseLin * 1.05, diff), shadingScale);
 
     // Broad, refined beadblasted satin softbox reflection (smooth & modern, ZERO harsh white blob!)
     float satinSpec = pow(clamp(dot(Nv, H), 0.0, 1.0), 12.0) * 0.15;
     vec3 satinTint = mix(baseLin * 1.45 + vec3(0.030), vec3(0.97, 0.98, 1.0), mix(0.24, 0.42, darkGuard));
-    col += satinTint * satinSpec;
+    col += satinTint * satinSpec * sheenScale;
 
     // Clean architectural studio rim light (cool top-left edge + warm subtle floor bounce)
     float fresnel = pow(1.0 - NdotV, 3.1);
     float topRim = smoothstep(0.35, -0.85, N.y) * 0.65 + 0.35;
     vec3 rimTint = mix(baseLin * 1.35 + vec3(0.036), vec3(0.92, 0.95, 0.99), mix(0.24, 0.45, darkGuard));
-    col += rimTint * fresnel * 0.26 * topRim;
-    col += mix(baseLin, paperLin, 0.42) * smoothstep(0.30, 0.96, N.y) * fresnel * mix(0.08, 0.18, darkGuard);
+    col += rimTint * fresnel * 0.26 * topRim * sheenScale;
+    col += mix(baseLin, paperLin, 0.42) * smoothstep(0.30, 0.96, N.y) * fresnel * mix(0.08, 0.18, darkGuard) * sheenScale;
     return col;
   }
 
@@ -456,12 +502,12 @@ vec3 shadeMaterialLinear(
     stoneBase = mix(stoneBase, lightMineral, s0.z * 0.46 * detailWeight);
 
     vec3 coolShadow = pow(max(stoneBase, vec3(0.0015)), vec3(1.16)) * vec3(0.58, 0.59, 0.61);
-    vec3 col = mix(coolShadow, stoneBase * 1.04, wrapDiff * 0.66 + broad * 0.34);
+    vec3 col = applyShadingScale(stoneBase, mix(coolShadow, stoneBase * 1.04, wrapDiff * 0.66 + broad * 0.34), shadingScale);
 
     // Subtle dry chalky limestone rim haze
     float rim = pow(1.0 - NdotV, 3.0);
-    col += mix(baseLin * 1.15 + vec3(0.022), vec3(0.92, 0.91, 0.88), mix(0.14, 0.28, darkGuard)) * rim * 0.16;
-    col += mix(baseLin, paperLin, 0.42) * smoothstep(0.28, 0.96, N.y) * mix(0.03, 0.09, darkGuard);
+    col += mix(baseLin * 1.15 + vec3(0.022), vec3(0.92, 0.91, 0.88), mix(0.14, 0.28, darkGuard)) * rim * 0.16 * sheenScale;
+    col += mix(baseLin, paperLin, 0.42) * smoothstep(0.28, 0.96, N.y) * mix(0.03, 0.09, darkGuard) * sheenScale;
     return col;
   }
 
@@ -470,13 +516,13 @@ vec3 shadeMaterialLinear(
   // Subtle Risograph soy-ink grain + cotton paper fiber showing gently through ink valleys
   float inkDensity = mix(0.88, 1.08, pp.y * 0.55 + pp.x * 0.45);
   // Characteristic printmaker's subtle edge ink-pooling (ink collects faintly richer near outer 4px rim)
-  float edgePool = 1.0 - 0.08 * smoothstep(0.22, 0.0, depth);
+  float edgePool = 1.0 - 0.08 * shadingScale * smoothstep(0.22, 0.0, depth);
   // Whisper-soft top-to-bottom natural print wash (keeps 2D graphic elegance, NOT 3D sphere shading!)
-  float wash = mix(1.03, 0.96, clamp(q.y * 0.45 + 0.5, 0.0, 1.0));
+  float wash = mix(1.0 + 0.03 * shadingScale, 1.0 - 0.04 * shadingScale, clamp(q.y * 0.45 + 0.5, 0.0, 1.0));
   vec3 printed = baseLin * mix(1.0, inkDensity, detailWeight) * edgePool * wash;
 
   // Delicate cotton-paper fiber highlights peeking faintly through the ink
-  float paperPeek = smoothstep(0.68, 0.96, pp.x) * 0.075 * detailWeight;
+  float paperPeek = smoothstep(0.68, 0.96, pp.x) * 0.075 * detailWeight * sheenScale;
   vec3 peekColor = mix(baseLin * 1.35 + vec3(0.03), paperLin, mix(0.22, 0.55, darkGuard));
   printed = mix(printed, peekColor, paperPeek);
   return printed;
@@ -520,6 +566,12 @@ uniform float uPartArc0[32];
 uniform float uPartArc1[32];
 uniform vec2 uPartPerim;
 uniform vec4 uPartBounds[2];
+uniform int uGradKind;
+uniform int uGradCount;
+uniform vec3 uGradColors[4];
+uniform vec4 uGradOffsets;
+uniform vec4 uGradGeom;
+uniform vec4 uSurfParams;
 
 ${COMMON_GLSL}
 
@@ -649,7 +701,12 @@ void main() {
     uViewBox.y + (1.0 - vUv.y) * uViewBox.w
   );
 
-  float margin = (uKind == 0) ? 16.0 : (uKind == 1 ? 9.0 : 4.5);
+  float detailScale = uSurfParams.x;
+  float fluffScale = uSurfParams.y;
+  float sheenScale = uSurfParams.z;
+  float shadingScale = uSurfParams.w;
+
+  float margin = (uKind == 0) ? (4.5 + 11.5 * fluffScale) : (uKind == 1 ? (3.5 + 5.5 * fluffScale) : 4.5);
   bool nearBody =
     p.x >= uBounds.x - margin &&
     p.x <= uBounds.z + margin &&
@@ -712,7 +769,16 @@ void main() {
   vec3 P3 = normalize(vec3(qs.x, qs.y, sqrt(max(0.12, 1.0 - qsLen2))));
   vec3 P_local = vec3(dot(P3, uRight), dot(P3, uDown), dot(P3, uForward));
 
-  vec3 baseLin = srgbToLinear(uColor);
+  vec2 gradCoord = mix(q, P_local.xy * 1.12, 0.42);
+  vec3 baseLin = evalSurfaceGradientLinear(
+    uGradKind,
+    uGradCount,
+    uGradColors,
+    uGradOffsets,
+    uGradGeom,
+    gradCoord,
+    srgbToLinear(uColor)
+  );
   if (uHasDecal != 0) {
     // Organic fiber-edge displacement on plush/felt so surface decal attachments dye straight into the tufts
     vec2 furJitter = vec2(0.0);
@@ -758,35 +824,36 @@ void main() {
     float bottomSoft = 1.0 - 0.35 * smoothstep(0.55, 0.96, hit.outDir.y);
     // Keep ear fur plump and soft (slightly tidier than big skull billows so ear silhouettes stay cute & recognizable)
     float earScale = mix(1.0, 0.78, partInfluence);
-    float macroBillow = (periodicNoise1(hit.sNorm, billowFreq, 1.3) - 0.46) * 2.5 * bottomSoft * earScale;
+    float furLenScale = fluffScale * bottomSoft * earScale;
+    float macroBillow = (periodicNoise1(hit.sNorm, billowFreq, 1.3) - 0.46) * 2.5 * furLenScale;
     float gravShift = hit.outDir.x * max(hit.dist, 0.0) * (1.2 / perim);
     float sCurved = hit.sNorm - gravShift;
     float lockNoise = periodicNoise1(sCurved, lockFreq, 7.9);
     float lockWave = pow(sin((sCurved * lockFreq + lockNoise * 0.65) * TAU) * 0.5 + 0.5, 0.85);
-    float lockLen = (1.8 + 3.8 * lockNoise * lockWave) * bottomSoft * earScale;
+    float lockLen = (1.8 + 3.8 * lockNoise * lockWave) * furLenScale;
 
     float w1 = periodicNoise1(sCurved + (1.3 / perim) * sin(hit.dist * 0.42), wispFreq1, 19.4);
     float w2 = periodicNoise1(sCurved - (1.1 / perim) * hit.dist, wispFreq2, 41.7);
     float strandSharp = smoothstep(0.32, 0.78, w1 * 0.60 + w2 * 0.52);
-    float wispLen = (2.6 + 6.0 * pow(w1, 1.35) + 2.0 * w2) * bottomSoft * earScale;
+    float wispLen = (2.6 + 6.0 * pow(w1, 1.35) + 2.0 * w2) * furLenScale;
 
     float dCore = hit.dist - macroBillow;
     float coreAlpha = 1.0 - smoothstep(-0.7, 1.35, dCore);
-    float clumpAlpha = (1.0 - smoothstep(0.0, max(1.0, lockLen), dCore)) * 0.94;
-    float wispTaper = 1.0 - smoothstep(0.4, max(1.2, wispLen), dCore);
-    float wispAlpha = pow(wispTaper, 1.35) * strandSharp * 0.86;
+    float clumpAlpha = (1.0 - smoothstep(0.0, max(0.8, lockLen), dCore)) * 0.94 * clamp(fluffScale * 1.4, 0.0, 1.0);
+    float wispTaper = 1.0 - smoothstep(0.4, max(0.9, wispLen), dCore);
+    float wispAlpha = pow(wispTaper, 1.35) * strandSharp * 0.86 * clamp(fluffScale * 1.4, 0.0, 1.0);
     alpha = clamp(max(coreAlpha, max(clumpAlpha, wispAlpha)), 0.0, 1.0);
-    isHalo = smoothstep(-2.0, 4.2, dCore);
+    isHalo = smoothstep(-2.0, 4.2, dCore) * clamp(fluffScale, 0.0, 1.0);
   } else if (uKind == 1) {
-    float handBump = (periodicNoise1(hit.sNorm, max(8.0, floor(perim / 21.0 + 0.5)), 3.7) - 0.5) * 1.4;
+    float handBump = (periodicNoise1(hit.sNorm, max(8.0, floor(perim / 21.0 + 0.5)), 3.7) - 0.5) * 1.4 * mix(0.4, 1.0, clamp(fluffScale, 0.0, 2.0));
     float fuzz1 = periodicNoise1(hit.sNorm + hit.dist * (0.7 / perim), max(40.0, floor(perim / 2.7 + 0.5)), 11.2);
     float fuzz2 = periodicNoise1(hit.sNorm - hit.dist * (1.2 / perim), max(60.0, floor(perim / 1.7 + 0.5)), 29.8);
     float strayMask = smoothstep(0.56, 0.92, fuzz1 * 0.55 + fuzz2 * 0.55);
     float dCore = hit.dist - handBump;
     float coreAlpha = 1.0 - smoothstep(-0.6, 1.0, dCore);
-    float haloAlpha = (1.0 - smoothstep(0.1, 1.8 + fuzz1 * 2.8, dCore)) * strayMask * 0.68;
+    float haloAlpha = (1.0 - smoothstep(0.1, max(0.6, (1.8 + fuzz1 * 2.8) * fluffScale), dCore)) * strayMask * 0.68 * clamp(fluffScale * 1.4, 0.0, 1.0);
     alpha = clamp(max(coreAlpha, haloAlpha), 0.0, 1.0);
-    isHalo = smoothstep(-0.8, 2.5, dCore);
+    isHalo = smoothstep(-0.8, 2.5, dCore) * clamp(fluffScale, 0.0, 1.0);
   } else if (uKind == 2) {
     // VELVET: Clean, tailored velvety micro-soft silhouette
     float aa = max(0.65, fwidth(hit.dist)) * 1.35;
@@ -817,7 +884,7 @@ void main() {
 
   if (alpha < 0.004) discard;
 
-  vec3 col = shadeMaterialLinear(uKind, N, P_local, q, depth, baseLin, paperLin, 1.0);
+  vec3 col = shadeMaterialLinear(uKind, N, P_local, q, depth, baseLin, paperLin, detailScale, sheenScale, shadingScale);
 
   // Subtle rim halo tint on wispy outer fur/wool tips
   if (isHalo > 0.001) {
@@ -861,6 +928,12 @@ uniform sampler2D uAccTex;
 uniform int uHasColorTex;
 uniform sampler2D uAccColorTex;
 uniform float uTexSize;
+uniform int uGradKind;
+uniform int uGradCount;
+uniform vec3 uGradColors[4];
+uniform vec4 uGradOffsets;
+uniform vec4 uGradGeom;
+uniform vec4 uSurfParams;
 
 ${COMMON_GLSL}
 
@@ -909,21 +982,25 @@ void main() {
   vec3 N = normalize(vec3(nXY, sqrt(max(0.08, 1.0 - nLen2))));
 
   // Organic body-part fuzzy fur/wool rim (e.g. bear/cat/bunny/fox ears and tactile paws with no white border halo)
+  float detailScale = uSurfParams.x;
+  float fluffScale = uSurfParams.y;
+  float sheenScale = uSurfParams.z;
+  float shadingScale = uSurfParams.w;
   float haloAlpha = 0.0;
   float isFurRim = 0.0;
-  if ((uKind == 0 || uKind == 1) && sharp.a < 0.98 && wide.b > 0.04 && paperNear < 0.05) {
+  if ((uKind == 0 || uKind == 1) && fluffScale > 0.05 && sharp.a < 0.98 && wide.b > 0.04 && paperNear < 0.05) {
     // Approximate outward distance in pixels from mid-level solid coverage
     float estDist = (0.52 - mid.b) * (uBox.z / 38.0);
-    if (estDist > -1.5 && estDist < 9.5) {
+    if (estDist > -1.5 && estDist < 4.0 + 6.5 * fluffScale) {
       // Anisotropic wispy hair strands aligned along local outward direction
       vec2 tang = vec2(-outDir.y, outDir.x);
       vec2 hairUv = vec2(dot(p, tang), dot(p, outDir));
       float h1 = vnoise2(vec2(hairUv.x * 0.42, hairUv.y * 0.08) + vec2(3.7, 9.1));
       float h2 = vnoise2(vec2(hairUv.x * 0.85, hairUv.y * 0.14) + vec2(14.2, 2.8));
-      float reach = (uKind == 0) ? (2.6 + 4.8 * h1 + 1.8 * h2) : (1.5 + 2.6 * h1);
+      float reach = ((uKind == 0) ? (2.6 + 4.8 * h1 + 1.8 * h2) : (1.5 + 2.6 * h1)) * fluffScale;
       float taper = 1.0 - smoothstep(-0.4, max(0.8, reach), estDist);
       float strand = smoothstep(0.26, 0.78, h1 * 0.58 + h2 * 0.50);
-      haloAlpha = pow(taper, 1.2) * strand * ((uKind == 0) ? 0.92 : 0.72) * smoothstep(0.04, 0.24, wide.b);
+      haloAlpha = pow(taper, 1.2) * strand * ((uKind == 0) ? 0.92 : 0.72) * smoothstep(0.04, 0.24, wide.b) * clamp(fluffScale * 1.3, 0.0, 1.0);
       isFurRim = smoothstep(0.0, 2.8, estDist);
     }
   }
@@ -931,21 +1008,31 @@ void main() {
   float totalAlpha = max(sharp.a, haloAlpha);
   if (totalAlpha < 0.004) discard;
 
-  vec3 baseSrgb = uColor;
+  vec3 baseLin = evalSurfaceGradientLinear(
+    uGradKind,
+    uGradCount,
+    uGradColors,
+    uGradOffsets,
+    uGradGeom,
+    mix(q, P_local.xy * 1.12, 0.42),
+    srgbToLinear(uColor)
+  );
   if (uHasColorTex != 0) {
     vec4 c0 = textureLod(uAccColorTex, vUv, 0.0);
     vec4 cW = textureLod(uAccColorTex, vUv, 2.5);
-    vec3 colW = (cW.a > 0.004) ? clamp(cW.rgb / cW.a, 0.0, 1.0) : uColor;
-    vec3 col0 = (c0.a > 0.04) ? clamp(c0.rgb / c0.a, 0.0, 1.0) : colW;
-    baseSrgb = mix(colW, col0, smoothstep(0.05, 0.28, c0.a));
+    if (cW.a > 0.004 || c0.a > 0.004) {
+      vec3 colW = (cW.a > 0.004) ? clamp(cW.rgb / cW.a, 0.0, 1.0) : uColor;
+      vec3 col0 = (c0.a > 0.04) ? clamp(c0.rgb / c0.a, 0.0, 1.0) : colW;
+      vec3 customSrgb = mix(colW, col0, smoothstep(0.05, 0.28, c0.a));
+      baseLin = mix(baseLin, srgbToLinear(customSrgb), clamp(max(c0.a, cW.a), 0.0, 1.0));
+    }
   }
-  vec3 baseLin = srgbToLinear(baseSrgb);
   vec3 paperLin = srgbToLinear(uPaper);
 
   // Depth estimate for glossy translucency inside solid accessories
   float depth = clamp(wide.b * 1.15, 0.0, 1.0);
-  float detailWeight = mix(0.32, 0.96, solidness);
-  vec3 inkLit = shadeMaterialLinear(uKind, N, P_local, q * 0.65, depth, baseLin, paperLin, detailWeight);
+  float detailWeight = mix(0.32, 0.96, solidness) * detailScale;
+  vec3 inkLit = shadeMaterialLinear(uKind, N, P_local, q * 0.65, depth, baseLin, paperLin, detailWeight, sheenScale, shadingScale);
 
   // Physically-motivated 3D Fresnel rim + top-key sheen so un-haloed plush/sculpted parts (paws, ears)
   // read clearly even on near-black coats (#20231f) without harsh flat cartoon outlines.
@@ -1018,6 +1105,12 @@ interface BodyUniforms {
   partArc1: WebGLUniformLocation | null;
   partPerim: WebGLUniformLocation | null;
   partBounds: WebGLUniformLocation | null;
+  gradKind: WebGLUniformLocation | null;
+  gradCount: WebGLUniformLocation | null;
+  gradColors: WebGLUniformLocation | null;
+  gradOffsets: WebGLUniformLocation | null;
+  gradGeom: WebGLUniformLocation | null;
+  surfParams: WebGLUniformLocation | null;
 }
 
 interface AccUniforms {
@@ -1035,20 +1128,36 @@ interface AccUniforms {
   hasColorTex: WebGLUniformLocation | null;
   accColorTex: WebGLUniformLocation | null;
   texSize: WebGLUniformLocation | null;
+  gradKind: WebGLUniformLocation | null;
+  gradCount: WebGLUniformLocation | null;
+  gradColors: WebGLUniformLocation | null;
+  gradOffsets: WebGLUniformLocation | null;
+  gradGeom: WebGLUniformLocation | null;
+  surfParams: WebGLUniformLocation | null;
 }
 
+export type GlSurfaceCanvas = HTMLCanvasElement | OffscreenCanvas;
+export type GlCanvas2DContext =
+  | CanvasRenderingContext2D
+  | OffscreenCanvasRenderingContext2D;
+export type GlCanvasFactory = (
+  width: number,
+  height: number,
+) => GlSurfaceCanvas | null;
+
 interface GlEngine {
-  canvas: HTMLCanvasElement;
+  canvas: GlSurfaceCanvas;
+  backend: "dom" | "offscreen" | "custom";
   gl: WebGL2RenderingContext;
   vao: WebGLVertexArrayObject;
   bodyProgram: WebGLProgram;
   accProgram: WebGLProgram;
   bu: BodyUniforms;
   au: AccUniforms;
-  maskCanvas: HTMLCanvasElement;
-  maskCtx: CanvasRenderingContext2D;
-  colorCanvas: HTMLCanvasElement;
-  colorCtx: CanvasRenderingContext2D;
+  maskCanvas: GlSurfaceCanvas;
+  maskCtx: GlCanvas2DContext;
+  colorCanvas: GlSurfaceCanvas;
+  colorCtx: GlCanvas2DContext;
   accTex: WebGLTexture;
   accColorTex: WebGLTexture;
   contourBuf: Float32Array;
@@ -1057,6 +1166,7 @@ interface GlEngine {
   partArcBufs: [Float32Array, Float32Array];
   partBoundsBuf: Float32Array;
   eyesBuf: Float32Array;
+  gradColorsBuf: Float32Array;
   lastMask?: {
     shapes: readonly Shape[];
     box: Box2D;
@@ -1066,7 +1176,126 @@ interface GlEngine {
   };
 }
 
+export interface SharedGlStats {
+  active: boolean;
+  backend: "dom" | "offscreen" | "custom" | "none";
+  contextCreations: number;
+  draws: number;
+  backbufferResizes: number;
+  canvasWidth: number;
+  canvasHeight: number;
+}
+
 let sharedEngine: GlEngine | null | undefined;
+let customGlCanvasFactory: GlCanvasFactory | null = null;
+let glContextCreations = 0;
+let glDrawCount = 0;
+let glBackbufferResizes = 0;
+let exportScratchCanvas: HTMLCanvasElement | null = null;
+let exportScratchCtx: CanvasRenderingContext2D | null = null;
+const cachedTargetCtx = new WeakMap<GlSurfaceCanvas, GlCanvas2DContext>();
+
+/**
+ * Override canvas allocation for the shared WebGL2 surface engine (e.g. force OffscreenCanvas
+ * in a Web Worker or inject a headless canvas implementation). Pass null to restore auto-detection.
+ */
+export function setGlCanvasFactory(factory: GlCanvasFactory | null): void {
+  if (customGlCanvasFactory !== factory) {
+    customGlCanvasFactory = factory;
+    disposeSharedGlEngine();
+  }
+}
+
+function allocateGlCanvas(
+  width: number,
+  height: number,
+): { canvas: GlSurfaceCanvas; backend: "dom" | "offscreen" | "custom" } | null {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  if (customGlCanvasFactory) {
+    const c = customGlCanvasFactory(w, h);
+    if (!c) return null;
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
+    return { canvas: c, backend: "custom" };
+  }
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return { canvas: c, backend: "dom" };
+  }
+  if (typeof OffscreenCanvas === "function") {
+    return { canvas: new OffscreenCanvas(w, h), backend: "offscreen" };
+  }
+  return null;
+}
+
+function getTarget2dCtx(target: GlSurfaceCanvas): GlCanvas2DContext | null {
+  const existing = cachedTargetCtx.get(target);
+  if (existing) return existing;
+  const ctx = target.getContext("2d") as GlCanvas2DContext | null;
+  if (ctx) cachedTargetCtx.set(target, ctx);
+  return ctx;
+}
+
+/**
+ * Grow-only high-water-mark backbuffer sizing so mixed-size pets, thumbnails, and accessories
+ * share a single WebGL2 context via sub-viewport rendering with zero per-draw reallocation.
+ */
+function ensureSharedBackbuffer(
+  engine: GlEngine,
+  w: number,
+  h: number,
+): void {
+  const curW = engine.canvas.width;
+  const curH = engine.canvas.height;
+  if (w <= curW && h <= curH) return;
+  const nextW = Math.min(1024, Math.max(curW, w));
+  const nextH = Math.min(1024, Math.max(curH, h));
+  if (nextW !== curW || nextH !== curH) {
+    engine.canvas.width = nextW;
+    engine.canvas.height = nextH;
+    glBackbufferResizes++;
+  }
+}
+
+/** Explicitly dispose the shared WebGL2 context and GPU resources (recreated lazily on next draw). */
+export function disposeSharedGlEngine(): void {
+  const engine = sharedEngine;
+  sharedEngine = undefined;
+  exportScratchCanvas = null;
+  exportScratchCtx = null;
+  if (!engine) return;
+  const { gl } = engine;
+  try {
+    if (!gl.isContextLost()) {
+      gl.deleteProgram(engine.bodyProgram);
+      gl.deleteProgram(engine.accProgram);
+      gl.deleteVertexArray(engine.vao);
+      gl.deleteTexture(engine.accTex);
+      gl.deleteTexture(engine.accColorTex);
+    }
+    const lose = gl.getExtension("WEBGL_lose_context");
+    lose?.loseContext();
+  } catch {
+    // ignore cleanup errors on torn-down WebGL contexts
+  }
+}
+
+/** Return runtime diagnostics for Mofli's shared WebGL2 surface pool. */
+export function getSharedGlStats(): SharedGlStats {
+  const active = Boolean(sharedEngine && !sharedEngine.gl.isContextLost());
+  return {
+    active,
+    backend: active ? sharedEngine!.backend : "none",
+    contextCreations: glContextCreations,
+    draws: glDrawCount,
+    backbufferResizes: glBackbufferResizes,
+    canvasWidth: active ? sharedEngine!.canvas.width : 0,
+    canvasHeight: active ? sharedEngine!.canvas.height : 0,
+  };
+}
 
 function compile(
   gl: WebGL2RenderingContext,
@@ -1111,15 +1340,20 @@ function linkProgram(
 }
 
 function getSharedEngine(): GlEngine | null {
-  if (sharedEngine !== undefined) return sharedEngine;
-  if (typeof document === "undefined") {
+  if (sharedEngine !== undefined) {
+    if (sharedEngine && sharedEngine.gl.isContextLost()) {
+      sharedEngine = undefined;
+    } else {
+      return sharedEngine;
+    }
+  }
+  const allocated = allocateGlCanvas(DEFAULT_SIZE, DEFAULT_SIZE);
+  if (!allocated) {
     sharedEngine = null;
     return null;
   }
   try {
-    const canvas = document.createElement("canvas");
-    canvas.width = DEFAULT_SIZE;
-    canvas.height = DEFAULT_SIZE;
+    const { canvas, backend } = allocated;
     const gl = canvas.getContext("webgl2", {
       alpha: true,
       antialias: false,
@@ -1127,33 +1361,34 @@ function getSharedEngine(): GlEngine | null {
       stencil: false,
       premultipliedAlpha: true,
       preserveDrawingBuffer: false,
-    });
+    }) as WebGL2RenderingContext | null;
     if (!gl) {
       sharedEngine = null;
       return null;
     }
-    canvas.addEventListener(
-      "webglcontextlost",
-      (e) => {
-        e.preventDefault();
-        sharedEngine = undefined;
-      },
-      { once: true },
-    );
+    glContextCreations++;
+    if (typeof canvas.addEventListener === "function") {
+      canvas.addEventListener(
+        "webglcontextlost",
+        (e) => {
+          e.preventDefault();
+          sharedEngine = undefined;
+        },
+        { once: true },
+      );
+    }
 
     const bodyProgram = linkProgram(gl, VERTEX_SHADER, BODY_FRAGMENT_SHADER);
     const accProgram = linkProgram(gl, VERTEX_SHADER, ACC_FRAGMENT_SHADER);
     const vao = gl.createVertexArray();
     const accTex = gl.createTexture();
     const accColorTex = gl.createTexture();
-    const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = MASK_SIZE;
-    maskCanvas.height = MASK_SIZE;
-    const maskCtx = maskCanvas.getContext("2d");
-    const colorCanvas = document.createElement("canvas");
-    colorCanvas.width = MASK_SIZE;
-    colorCanvas.height = MASK_SIZE;
-    const colorCtx = colorCanvas.getContext("2d");
+    const maskAlloc = allocateGlCanvas(MASK_SIZE, MASK_SIZE);
+    const colorAlloc = allocateGlCanvas(MASK_SIZE, MASK_SIZE);
+    const maskCanvas = maskAlloc?.canvas ?? null;
+    const colorCanvas = colorAlloc?.canvas ?? null;
+    const maskCtx = (maskCanvas?.getContext("2d") as GlCanvas2DContext | null) ?? null;
+    const colorCtx = (colorCanvas?.getContext("2d") as GlCanvas2DContext | null) ?? null;
 
     if (
       !bodyProgram ||
@@ -1161,6 +1396,8 @@ function getSharedEngine(): GlEngine | null {
       !vao ||
       !accTex ||
       !accColorTex ||
+      !maskCanvas ||
+      !colorCanvas ||
       !maskCtx ||
       !colorCtx
     ) {
@@ -1188,6 +1425,7 @@ function getSharedEngine(): GlEngine | null {
 
     sharedEngine = {
       canvas,
+      backend,
       gl,
       vao,
       bodyProgram,
@@ -1224,6 +1462,12 @@ function getSharedEngine(): GlEngine | null {
         partArc1: gl.getUniformLocation(bodyProgram, "uPartArc1"),
         partPerim: gl.getUniformLocation(bodyProgram, "uPartPerim"),
         partBounds: gl.getUniformLocation(bodyProgram, "uPartBounds"),
+        gradKind: gl.getUniformLocation(bodyProgram, "uGradKind"),
+        gradCount: gl.getUniformLocation(bodyProgram, "uGradCount"),
+        gradColors: gl.getUniformLocation(bodyProgram, "uGradColors"),
+        gradOffsets: gl.getUniformLocation(bodyProgram, "uGradOffsets"),
+        gradGeom: gl.getUniformLocation(bodyProgram, "uGradGeom"),
+        surfParams: gl.getUniformLocation(bodyProgram, "uSurfParams"),
       },
       au: {
         box: gl.getUniformLocation(accProgram, "uBox"),
@@ -1240,6 +1484,12 @@ function getSharedEngine(): GlEngine | null {
         hasColorTex: gl.getUniformLocation(accProgram, "uHasColorTex"),
         accColorTex: gl.getUniformLocation(accProgram, "uAccColorTex"),
         texSize: gl.getUniformLocation(accProgram, "uTexSize"),
+        gradKind: gl.getUniformLocation(accProgram, "uGradKind"),
+        gradCount: gl.getUniformLocation(accProgram, "uGradCount"),
+        gradColors: gl.getUniformLocation(accProgram, "uGradColors"),
+        gradOffsets: gl.getUniformLocation(accProgram, "uGradOffsets"),
+        gradGeom: gl.getUniformLocation(accProgram, "uGradGeom"),
+        surfParams: gl.getUniformLocation(accProgram, "uSurfParams"),
       },
       maskCanvas,
       maskCtx,
@@ -1259,11 +1509,58 @@ function getSharedEngine(): GlEngine | null {
       ],
       partBoundsBuf: new Float32Array(MAX_PARTS * 4),
       eyesBuf: new Float32Array(8),
+      gradColorsBuf: new Float32Array(12),
     };
     return sharedEngine;
   } catch {
     sharedEngine = null;
     return null;
+  }
+}
+
+function uploadSurfaceStyleUniforms(
+  gl: WebGL2RenderingContext,
+  u: {
+    gradKind: WebGLUniformLocation | null;
+    gradCount: WebGLUniformLocation | null;
+    gradColors: WebGLUniformLocation | null;
+    gradOffsets: WebGLUniformLocation | null;
+    gradGeom: WebGLUniformLocation | null;
+    surfParams: WebGLUniformLocation | null;
+  },
+  buf: Float32Array,
+  surface: SurfaceMaterial,
+) {
+  const sp = resolveSurfaceParams(surface.params);
+  gl.uniform4f(u.surfParams, sp.detail, sp.fluff, sp.sheen, sp.shading);
+  const g: SurfaceGradient | undefined = surface.gradient;
+  if (!g || g.stops.length < 2) {
+    gl.uniform1i(u.gradKind, 0);
+    gl.uniform1i(u.gradCount, 0);
+    return;
+  }
+  const count = Math.min(4, g.stops.length);
+  const offs = [0, 1, 1, 1];
+  for (let i = 0; i < 4; i++) {
+    const st = g.stops[Math.min(i, count - 1)]!;
+    const [r, gr, b] = parseHexRgb(st.color);
+    buf[i * 3] = r;
+    buf[i * 3 + 1] = gr;
+    buf[i * 3 + 2] = b;
+    offs[i] = st.offset;
+  }
+  gl.uniform1i(u.gradKind, g.kind === "radial" ? 2 : 1);
+  gl.uniform1i(u.gradCount, count);
+  gl.uniform3fv(u.gradColors, buf);
+  gl.uniform4f(u.gradOffsets, offs[0]!, offs[1]!, offs[2]!, offs[3]!);
+  if (g.kind === "radial") {
+    const cx = g.center?.x ?? 0;
+    const cy = g.center?.y ?? -0.1;
+    const rad = g.radius ?? 1.05;
+    gl.uniform4f(u.gradGeom, cx, cy, rad, 0);
+  } else {
+    const rad = ((g.angle ?? 90) * Math.PI) / 180;
+    gl.uniform4f(u.gradGeom, Math.cos(rad), Math.sin(rad), 0, 0);
   }
 }
 
@@ -1528,6 +1825,7 @@ export function isShadableAccessoryShape(
     shape.surface === "none" ||
     (!shape.id.startsWith("attachment-") && !shape.id.startsWith("limb-")) ||
     shape.mask ||
+    shape.clipPath ||
     shape.paint
   )
     return false;
@@ -1865,7 +2163,7 @@ function drawBodyShared(
   shadowShapes?: readonly Shape[],
   shadowBox?: Box2D,
   decalShapes?: readonly Shape[],
-): GlEngine | null {
+): { engine: GlEngine; w: number; h: number } | null {
   const engine = getSharedEngine();
   if (!engine || surface.contour.length < 3 || surface.alpha <= 0.002)
     return null;
@@ -1883,10 +2181,7 @@ function drawBodyShared(
   } = engine;
   const w = Math.max(64, Math.min(1024, Math.round(pixelWidth)));
   const h = Math.max(64, Math.min(1024, Math.round(pixelHeight)));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+  ensureSharedBackbuffer(engine, w, h);
 
   const hasShadow =
     Boolean(shadowShapes?.length && shadowBox) &&
@@ -1985,7 +2280,10 @@ function drawBodyShared(
   const [cr, cg, cb] = parseHexRgb(surface.color);
   const [pr, pg, pb] = parseHexRgb(surface.paper);
 
-  gl.viewport(0, 0, w, h);
+  const vy = canvas.height - h;
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(0, vy, w, h);
+  gl.viewport(0, vy, w, h);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(engine.bodyProgram);
@@ -2055,10 +2353,13 @@ function drawBodyShared(
     gl.uniform2f(u.partPerim, partPerims[0], partPerims[1]);
     gl.uniform4fv(u.partBounds, partBoundsBuf);
   }
+  uploadSurfaceStyleUniforms(gl, u, engine.gradColorsBuf, surface);
 
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST);
   gl.bindVertexArray(null);
-  return engine;
+  glDrawCount++;
+  return { engine, w, h };
 }
 
 function drawAccessoriesShared(
@@ -2067,17 +2368,14 @@ function drawAccessoriesShared(
   box: Box2D,
   pixelWidth: number,
   pixelHeight: number,
-): GlEngine | null {
+): { engine: GlEngine; w: number; h: number } | null {
   const engine = getSharedEngine();
   if (!engine || !shapes.length || surface.alpha <= 0.002) return null;
 
   const { gl, canvas, au: u } = engine;
   const w = Math.max(64, Math.min(1024, Math.round(pixelWidth)));
   const h = Math.max(64, Math.min(1024, Math.round(pixelHeight)));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+  ensureSharedBackbuffer(engine, w, h);
 
   const uploaded = uploadAccessoryMask(
     engine,
@@ -2092,7 +2390,10 @@ function drawAccessoriesShared(
   const [cr, cg, cb] = parseHexRgb(surface.color);
   const [pr, pg, pb] = parseHexRgb(surface.paper);
 
-  gl.viewport(0, 0, w, h);
+  const vy = canvas.height - h;
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(0, vy, w, h);
+  gl.viewport(0, vy, w, h);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(engine.accProgram);
@@ -2133,15 +2434,49 @@ function drawAccessoriesShared(
     gl.uniform1i(u.accColorTex, 1);
   }
   gl.uniform1f(u.texSize, MASK_SIZE);
+  uploadSurfaceStyleUniforms(gl, u, engine.gradColorsBuf, surface);
 
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST);
   gl.bindVertexArray(null);
-  return engine;
+  glDrawCount++;
+  return { engine, w, h };
 }
 
-/** Render a declarative body SurfaceMaterial onto a target 2D canvas via the shared WebGL2 context. */
+function exportSubRegionToDataUrl(
+  engine: GlEngine,
+  w: number,
+  h: number,
+): string | null {
+  try {
+    if (
+      engine.canvas.width === w &&
+      engine.canvas.height === h &&
+      "toDataURL" in engine.canvas &&
+      typeof engine.canvas.toDataURL === "function"
+    ) {
+      return engine.canvas.toDataURL("image/png");
+    }
+    if (!exportScratchCanvas && typeof document !== "undefined") {
+      exportScratchCanvas = document.createElement("canvas");
+      exportScratchCtx = exportScratchCanvas.getContext("2d");
+    }
+    if (!exportScratchCanvas || !exportScratchCtx) return null;
+    if (exportScratchCanvas.width !== w || exportScratchCanvas.height !== h) {
+      exportScratchCanvas.width = w;
+      exportScratchCanvas.height = h;
+    }
+    exportScratchCtx.clearRect(0, 0, w, h);
+    exportScratchCtx.drawImage(engine.canvas, 0, 0, w, h, 0, 0, w, h);
+    return exportScratchCanvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
+/** Render a declarative body SurfaceMaterial onto a target 2D HTMLCanvasElement or OffscreenCanvas via the shared WebGL2 pool. */
 export function renderSurfaceToCanvas(
-  target: HTMLCanvasElement,
+  target: GlSurfaceCanvas,
   surface: SurfaceMaterial,
   viewBox: Box2D,
   mergedParts?: readonly Shape[],
@@ -2149,7 +2484,7 @@ export function renderSurfaceToCanvas(
   shadowBox?: Box2D,
   decalShapes?: readonly Shape[],
 ): boolean {
-  const engine = drawBodyShared(
+  const res = drawBodyShared(
     surface,
     viewBox,
     target.width,
@@ -2159,34 +2494,82 @@ export function renderSurfaceToCanvas(
     shadowBox,
     decalShapes,
   );
-  if (!engine) return false;
-  const ctx = target.getContext("2d");
+  if (!res) return false;
+  const ctx = getTarget2dCtx(target);
   if (!ctx) return false;
   ctx.clearRect(0, 0, target.width, target.height);
-  ctx.drawImage(engine.canvas, 0, 0, target.width, target.height);
+  ctx.drawImage(
+    res.engine.canvas,
+    0,
+    0,
+    res.w,
+    res.h,
+    0,
+    0,
+    target.width,
+    target.height,
+  );
   return true;
 }
 
-/** Render accessory shapes in the matching GPU material shader onto a target 2D canvas. */
+/** Render accessory shapes in the matching GPU material shader onto a target 2D HTMLCanvasElement or OffscreenCanvas. */
 export function renderAccessoriesToCanvas(
-  target: HTMLCanvasElement,
+  target: GlSurfaceCanvas,
   surface: SurfaceMaterial,
   shapes: readonly Shape[],
   box: Box2D,
 ): boolean {
-  const engine = drawAccessoriesShared(
+  const res = drawAccessoriesShared(
     surface,
     shapes,
     box,
     target.width,
     target.height,
   );
-  if (!engine) return false;
-  const ctx = target.getContext("2d");
+  if (!res) return false;
+  const ctx = getTarget2dCtx(target);
   if (!ctx) return false;
   ctx.clearRect(0, 0, target.width, target.height);
-  ctx.drawImage(engine.canvas, 0, 0, target.width, target.height);
+  ctx.drawImage(
+    res.engine.canvas,
+    0,
+    0,
+    res.w,
+    res.h,
+    0,
+    0,
+    target.width,
+    target.height,
+  );
   return true;
+}
+
+/** Render a declarative body SurfaceMaterial into a newly allocated OffscreenCanvas (works in DOM-free Web Workers). */
+export function renderSurfaceToOffscreen(
+  surface: SurfaceMaterial,
+  viewBox: Box2D,
+  width = 512,
+  height = 512,
+  mergedParts?: readonly Shape[],
+  shadowShapes?: readonly Shape[],
+  shadowBox?: Box2D,
+  decalShapes?: readonly Shape[],
+): OffscreenCanvas | null {
+  if (typeof OffscreenCanvas !== "function") return null;
+  const target = new OffscreenCanvas(
+    Math.max(64, Math.min(1024, Math.round(width))),
+    Math.max(64, Math.min(1024, Math.round(height))),
+  );
+  const ok = renderSurfaceToCanvas(
+    target,
+    surface,
+    viewBox,
+    mergedParts,
+    shadowShapes,
+    shadowBox,
+    decalShapes,
+  );
+  return ok ? target : null;
 }
 
 /** Render a crisp standalone PNG data URL of the GPU body surface (for static SVG export). */
@@ -2202,7 +2585,7 @@ export function renderSurfaceToDataUrl(
   const aspect = viewBox.width / Math.max(1e-3, viewBox.height);
   const w = aspect >= 1 ? size : Math.round(size * aspect);
   const h = aspect >= 1 ? Math.round(size / aspect) : size;
-  const engine = drawBodyShared(
+  const res = drawBodyShared(
     surface,
     viewBox,
     w,
@@ -2212,12 +2595,8 @@ export function renderSurfaceToDataUrl(
     shadowBox,
     decalShapes,
   );
-  if (!engine) return null;
-  try {
-    return engine.canvas.toDataURL("image/png");
-  } catch {
-    return null;
-  }
+  if (!res) return null;
+  return exportSubRegionToDataUrl(res.engine, res.w, res.h);
 }
 
 /** Render a crisp standalone PNG data URL of GPU-shaded accessories (for static SVG export). */
@@ -2230,11 +2609,7 @@ export function renderAccessoriesToDataUrl(
   const aspect = box.width / Math.max(1e-3, box.height);
   const w = aspect >= 1 ? size : Math.round(size * aspect);
   const h = aspect >= 1 ? Math.round(size / aspect) : size;
-  const engine = drawAccessoriesShared(surface, shapes, box, w, h);
-  if (!engine) return null;
-  try {
-    return engine.canvas.toDataURL("image/png");
-  } catch {
-    return null;
-  }
+  const res = drawAccessoriesShared(surface, shapes, box, w, h);
+  if (!res) return null;
+  return exportSubRegionToDataUrl(res.engine, res.w, res.h);
 }

@@ -7,14 +7,18 @@ import {
   createPet,
   type AttachmentSpecInput,
   type PetController,
+  type PetPerformanceState,
+  type PetRendererOption,
 } from "./browser.js";
 import type { AttachmentRef, PetRegistry } from "./pet-config.js";
 import {
   SEMANTIC_INTENTS,
   type Activity,
   type BodyContactSignal,
+  type BodyLocomotionSignal,
   type BodyMotionSignal,
   type CueSignal,
+  type HopSignal,
   type Mood,
   type PetSequence,
   type PhysicsImpulse,
@@ -22,6 +26,7 @@ import {
   type PropStateSpec,
   type Rig,
   type SemanticIntent,
+  type SkinSurfaceStyle,
   type SurfaceMark,
   type WardrobeTransitionOptions,
 } from "./index.js";
@@ -86,6 +91,9 @@ export interface MofliPetElement extends HTMLElement {
   getAttachments(): AttachmentRef[];
   impulse(signal: PhysicsImpulse): void;
   feedMotion(signal: BodyMotionSignal): void;
+  setLocomotion(signal: BodyLocomotionSignal | null): void;
+  clearLocomotion(): void;
+  hop(signal?: HopSignal): void;
   setContact(contact: BodyContactSignal | null): void;
   setContacts(contacts: readonly BodyContactSignal[]): void;
   clearContact(): void;
@@ -109,6 +117,12 @@ export interface MofliPetElement extends HTMLElement {
   clearBubble(): void;
   connectAudio(source: AudioSource, audioContext?: AudioContext): Promise<void>;
   connectMicrophone(): Promise<void>;
+  setSurface(surface: SkinSurfaceStyle | null): void;
+  setMaxFps(fps: number | null): void;
+  setIdleFps(fps: number | null): void;
+  getPerformanceState(): PetPerformanceState | null;
+  setSignal(name: string, value: number): void;
+  clearSignal(name: string): void;
 }
 
 /**
@@ -135,6 +149,10 @@ export function defineMofliElement(
         "paused",
         "reduced-motion",
         "idle-doze",
+        "max-fps",
+        "idle-fps",
+        "pause-when-offscreen",
+        "renderer",
       ];
     }
 
@@ -199,6 +217,13 @@ export function defineMofliElement(
     }
     set config(value: unknown) {
       this._config = value;
+      if (this._pet && this._registry && value !== undefined) {
+        try {
+          if (this._pet.setConfig(value)) return;
+        } catch {
+          // fall through to remount on incompatible rig or invalid config
+        }
+      }
       this.remount();
     }
 
@@ -221,8 +246,12 @@ export function defineMofliElement(
         else this.clearBubble();
         return;
       }
-      if (name === "reduced-motion" || name === "idle-doze") {
+      if (name === "renderer") {
         this.remount();
+        return;
+      }
+      if (name === "reduced-motion" || name === "idle-doze" || name === "max-fps" || name === "idle-fps" || name === "pause-when-offscreen") {
+        this.syncAttributes();
         return;
       }
       this.syncAttributes();
@@ -240,6 +269,22 @@ export function defineMofliElement(
       const reducedAttr = this.getAttribute("reduced-motion");
       const reducedMotion =
         reducedAttr !== null && reducedAttr !== "false" ? true : undefined;
+      const maxFpsAttr = this.getAttribute("max-fps");
+      const maxFps =
+        maxFpsAttr !== null && Number.isFinite(Number(maxFpsAttr)) && Number(maxFpsAttr) > 0
+          ? Number(maxFpsAttr)
+          : undefined;
+      const idleFpsAttr = this.getAttribute("idle-fps");
+      const idleFps =
+        idleFpsAttr !== null && Number.isFinite(Number(idleFpsAttr)) && Number(idleFpsAttr) > 0
+          ? Number(idleFpsAttr)
+          : undefined;
+      const offscreenAttr = this.getAttribute("pause-when-offscreen");
+      const pauseWhenOffscreen =
+        offscreenAttr !== null && offscreenAttr !== "false";
+      const rendererAttr = this.getAttribute("renderer");
+      const renderer: PetRendererOption | undefined =
+        rendererAttr === "canvas" ? "canvas" : rendererAttr === "svg" ? "svg" : undefined;
 
       const callbacks = {
         onPet: (intensity: number) =>
@@ -257,19 +302,27 @@ export function defineMofliElement(
       if (this._registry && this._config !== undefined) {
         this._pet = createPet({
           container: this._stage,
+          renderer,
           registry: this._registry,
           config: this._config,
           reducedMotion,
           idleDozeAfter,
+          maxFps,
+          idleFps,
+          pauseWhenOffscreen,
           ...callbacks,
         });
       } else if (this._rig && this._skin !== undefined) {
         this._pet = createPet({
           container: this._stage,
+          renderer,
           rig: this._rig,
           skin: this._skin,
           reducedMotion,
           idleDozeAfter,
+          maxFps,
+          idleFps,
+          pauseWhenOffscreen,
           ...callbacks,
         });
       }
@@ -285,6 +338,31 @@ export function defineMofliElement(
       if (!this._pet) return;
       const pausedAttr = this.getAttribute("paused");
       this._pet.setPaused(pausedAttr !== null && pausedAttr !== "false");
+
+      const idleAttr = this.getAttribute("idle-doze");
+      if (idleAttr !== null && Number.isFinite(Number(idleAttr))) {
+        this._pet.setIdleDozeAfter(Math.max(0, Number(idleAttr)));
+      }
+      const reducedAttr = this.getAttribute("reduced-motion");
+      this._pet.setReducedMotion(
+        reducedAttr !== null && reducedAttr !== "false" ? true : undefined,
+      );
+      const maxFpsAttr = this.getAttribute("max-fps");
+      this._pet.setMaxFps(
+        maxFpsAttr !== null && Number.isFinite(Number(maxFpsAttr)) && Number(maxFpsAttr) > 0
+          ? Number(maxFpsAttr)
+          : null,
+      );
+      const idleFpsAttr = this.getAttribute("idle-fps");
+      this._pet.setIdleFps(
+        idleFpsAttr !== null && Number.isFinite(Number(idleFpsAttr)) && Number(idleFpsAttr) > 0
+          ? Number(idleFpsAttr)
+          : null,
+      );
+      const offscreenAttr = this.getAttribute("pause-when-offscreen");
+      this._pet.setPauseWhenOffscreen(
+        offscreenAttr !== null && offscreenAttr !== "false",
+      );
 
       const activity = this.getAttribute("activity") as Activity | null;
       if (
@@ -357,6 +435,18 @@ export function defineMofliElement(
 
     feedMotion(signal: BodyMotionSignal) {
       this._pet?.feedMotion(signal);
+    }
+
+    setLocomotion(signal: BodyLocomotionSignal | null) {
+      this._pet?.setLocomotion(signal);
+    }
+
+    clearLocomotion() {
+      this._pet?.clearLocomotion();
+    }
+
+    hop(signal?: HopSignal) {
+      this._pet?.hop(signal);
     }
 
     setContact(contact: BodyContactSignal | null) {
@@ -453,6 +543,30 @@ export function defineMofliElement(
 
     async connectMicrophone() {
       await this._pet?.connectMicrophone();
+    }
+
+    setSurface(surface: SkinSurfaceStyle | null) {
+      this._pet?.setSurface(surface);
+    }
+
+    setMaxFps(fps: number | null) {
+      this._pet?.setMaxFps(fps);
+    }
+
+    setIdleFps(fps: number | null) {
+      this._pet?.setIdleFps(fps);
+    }
+
+    getPerformanceState(): PetPerformanceState | null {
+      return this._pet?.getPerformanceState() ?? null;
+    }
+
+    setSignal(name: string, value: number) {
+      this._pet?.setSignal(name, value);
+    }
+
+    clearSignal(name: string) {
+      this._pet?.clearSignal(name);
     }
   }
 

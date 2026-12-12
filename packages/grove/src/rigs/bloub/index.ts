@@ -1,6 +1,12 @@
 import { companionActions } from "../companion-actions.js";
 import { headHitArea } from '../head-interaction.js';
-import {headMountCapabilities} from '@mofli/core';
+import {
+  headMountCapabilities,
+  sampleSurfaceGradientColor,
+  NEUTRAL_BODY_PHYSICS,
+  clamp,
+  type BodyPhysicsState,
+} from '@mofli/core';
 import {
   BLOUB_CONTOUR_BASES,
   compileBloubContour,
@@ -45,6 +51,7 @@ import {
 export { HAND_VARIANTS, type HandVariant };
 import {
   BODY_MATERIALS,
+  buildBodyGradientResource,
   buildBodySurface,
   type BodyMaterial,
 } from "./body-material.js";
@@ -57,9 +64,14 @@ import type {
   Frame,
   Shape,
   RigBinding as Skin,
+  SkinSurfaceStyle,
   SurfaceMark,
   SvgResource,
   Affine2D,
+  FaceMood,
+  FaceTelemetry,
+  NativeEyeRef,
+  PetState,
 } from "@mofli/core";
 import { BotEngine, type BotFrame } from "./vendor/engine.js";
 import { REST_GAZE } from "@mofli/core/spherical-face";
@@ -172,20 +184,126 @@ function renderSkinMarkings(
   return out;
 }
 
+const EXPR_INDEX_TO_MOOD: readonly FaceMood[] = [
+  "neutral", // 0 neutre
+  "focused", // 1 attentif
+  "surprised", // 2 surpris
+  "happy", // 3 excite
+  "happy", // 4 heureux
+  "happy", // 5 hilare
+  "angry", // 6 colere
+  "sad", // 7 triste
+  "surprised", // 8 effraye
+  "suspicious", // 9 mefiant
+  "confused", // 10 confus
+  "focused", // 11 curieux
+  "wink", // 12 fier
+  "shy", // 13 timide
+  "bored", // 14 blase
+  "sleepy", // 15 somnolent
+  "bored", // 16 classic annoyed/blase
+  "love", // 17 love
+];
+
+function resolveBloubFace(
+  sampled: BotFrame,
+  skin: Skin,
+  state?: Readonly<PetState>,
+  chosenId?: string,
+): FaceTelemetry {
+  const base = sampled.face ?? {
+    openLeft: 1,
+    openRight: 1,
+    smileLeft: 0,
+    smileRight: 0,
+    heartLeft: 0,
+    heartRight: 0,
+    tiltLeft: 0,
+    tiltRight: 0,
+    lookX: 0,
+    lookY: 0,
+    pupilScale: 1,
+    scaleX: 1,
+    scaleY: 1,
+    alpha: 1,
+    mood: "neutral" as FaceMood,
+  };
+  const rawExpr = skin.parameters.expression ?? -1;
+  let mood: FaceMood =
+    rawExpr >= 0 && rawExpr < EXPR_INDEX_TO_MOOD.length
+      ? EXPR_INDEX_TO_MOOD[rawExpr]!
+      : base.mood;
+
+  if (state?.mood === "happy" && mood === "neutral") mood = "happy";
+  else if (state?.mood === "curious" && mood === "neutral") mood = "focused";
+
+  if (state?.intent && state.intent !== "idle") {
+    if (state.intent === "sleep") mood = "sleepy";
+    else if (state.intent === "alert" || state.intent === "startled") mood = "surprised";
+    else if (state.intent === "thinking" || state.intent === "working") mood = "focused";
+    else if (state.intent === "happy" || state.intent === "success") mood = "happy";
+    else if (state.intent === "curious") mood = "focused";
+  }
+
+  if (chosenId) {
+    if (chosenId === "wink") mood = "wink";
+    else if (chosenId === "wide" || chosenId === "startled-recoil") mood = "surprised";
+    else if (chosenId === "doze-nod") mood = "sleepy";
+    else if (chosenId === "sorry-bow") mood = "sad";
+    else if (chosenId === "wake-shake") mood = "angry";
+    else if (chosenId === "question-peek") mood = "confused";
+    else if (chosenId === "focus-pulse" || chosenId === "work-pump") mood = "focused";
+    else if (
+      chosenId === "cuddle-lean" ||
+      chosenId === "happy-dance" ||
+      chosenId === "victory-hop" ||
+      chosenId === "joy-twirl"
+    )
+      mood = "happy";
+  }
+
+  const pr = state?.propReaction;
+  if (pr?.active) {
+    if (pr.faceWeights.strain > 0.45) mood = "angry";
+    else if (pr.faceWeights.cozy > 0.45) mood = "happy";
+    else if (pr.faceWeights.focused > 0.45 && mood === "neutral") mood = "focused";
+    else if (pr.faceWeights.excited > 0.45 && mood === "neutral") mood = "happy";
+  }
+
+  if ((state?.petting ?? 0) > 0.25) mood = "happy";
+  if ((state?.sleepiness ?? 0) > 0.45) mood = "sleepy";
+  if ((state?.input?.privacy ?? 0) > 0.35) mood = "shy";
+
+  const ew = skin.parameters.eyeWidth ?? 0.186;
+  const eh = skin.parameters.eyeHeight ?? 0.412;
+  const scaleX = Math.max(0.65, Math.min(1.55, 0.55 + 0.45 * (ew / 0.186)));
+  const scaleY = Math.max(0.72, Math.min(1.38, 0.62 + 0.38 * (eh / 0.412)));
+
+  return {
+    ...base,
+    scaleX,
+    scaleY,
+    mood,
+  };
+}
+
 /** Translate upstream geometric output, not DOM or serialized SVG, into Mofli primitives. */
 export function bloubFrame(
   frame: BotFrame,
   ink = "#0a0a0c",
   paper = "#f9f9f9",
-  eyes: "solid" | "socket" = "solid",
+  eyes: "solid" | "socket" | "none" = "solid",
   cueShapes: readonly Shape[] = [],
   fx?: ActionFxLayer,
   material: BodyMaterial = "matte",
   limbs?: PawsLayerOutput,
   markings?: readonly SurfaceMark[],
+  faceTelemetry?: FaceTelemetry,
+  surfaceStyle?: SkinSurfaceStyle,
 ): Frame {
-  const mounts=frame.mounts;
-  if (eyes === "socket" || frame.eyes.some(eye=>eye.geometry))
+  const mounts = frame.mounts;
+  const hideNativeEyes = eyes === "none";
+  if (!hideNativeEyes && (eyes === "socket" || frame.eyes.some(eye=>eye.geometry)))
     frame = {
       ...frame,
       eyes: frame.eyes.map((eye) => {
@@ -211,15 +329,22 @@ export function bloubFrame(
         };
       }),
     };
+  const renderedEyes = hideNativeEyes ? [] : frame.eyes;
   const bodySurface = buildBodySurface(
     material,
     frame.bodyPath,
     ink,
     paper,
     frame.bodyAlpha,
-    frame.eyes,
+    renderedEyes,
     mounts,
+    surfaceStyle,
   );
+  const bodyGradient =
+    surfaceStyle?.gradient && frame.bodyAlpha > 0.002
+      ? buildBodyGradientResource(frame.bodyPath, surfaceStyle.gradient)
+      : null;
+  const eyeMaskIds = renderedEyes.map((_, i) => `eye-${i}`);
   const resources: SvgResource[] = [
     {
       id: "face-mask",
@@ -233,7 +358,7 @@ export function bloubFrame(
             fill: "#ffffff",
           },
         },
-        ...frame.eyes.map((eye, i): Shape => ({
+        ...renderedEyes.map((eye, i): Shape => ({
           id: `eye-${i}`,
           kind: "path",
           attrs: { d: eye.d, fill: "#000000", opacity: eye.alpha },
@@ -255,6 +380,20 @@ export function bloubFrame(
           : []),
       ],
     },
+    {
+      id: "body-clip",
+      kind: "mask",
+      shapes: [
+        {
+          id: "silhouette",
+          kind: "path",
+          attrs: {
+            d: frame.bodyPath,
+            fill: "#ffffff",
+          },
+        },
+      ],
+    },
     ...frame.arcs.map((arc): SvgResource => ({
       id: arc.id,
       kind: "linearGradient",
@@ -267,12 +406,13 @@ export function bloubFrame(
         color,
       })),
     })),
+    ...(bodyGradient ? [bodyGradient] : []),
     ...(fx?.resources ?? []),
     ...(bodySurface?.resources ?? []),
   ];
   const pupils: Shape[] = [];
   if (eyes === "socket") {
-    frame.eyes.forEach((eye, i) => {
+    renderedEyes.forEach((eye, i) => {
       const matrix = eye.matrix
         .slice(7, -1)
         .split(",")
@@ -357,16 +497,40 @@ export function bloubFrame(
         fill: ink,
         opacity: frame.bodyAlpha,
       },
+      ...(bodyGradient ? { paint: { fill: bodyGradient.id } } : {}),
       mask: "face-mask",
     },
     ...markingShapes,
   ];
   const surfaceSlot = preSurfaceShapes.length;
+  const outlineWidth = surfaceStyle?.params?.outlineWidth ?? 0;
+  const bodyOutlineShapes: Shape[] =
+    outlineWidth > 0 && frame.bodyAlpha > 0.002
+      ? [
+          {
+            id: "body-outline",
+            kind: "path",
+            surface: "none",
+            attrs: {
+              d: frame.bodyPath,
+              fill: "none",
+              stroke:
+                surfaceStyle?.params?.outlineColor ?? mixHex(ink, "#000000", 0.36),
+              "stroke-width": outlineWidth,
+              "stroke-linejoin": "round",
+              "stroke-linecap": "round",
+              opacity: frame.bodyAlpha,
+            },
+          },
+        ]
+      : [];
   const bodyFrontPrefix: Shape[] = [
     ...preSurfaceShapes,
+    ...bodyOutlineShapes,
     ...(bodySurface?.eyeOverlays ?? []),
     ...pupils,
   ];
+  const faceEyesSlot = bodyFrontPrefix.length;
   const headOverlaySlot = bodyFrontPrefix.length;
   const underHandsSlot = bodyFrontPrefix.length;
   const baseShapes: Shape[] = [
@@ -400,22 +564,36 @@ export function bloubFrame(
   ];
   const resolvedMounts =
     mounts && limbs?.mounts ? { ...mounts, ...limbs.mounts } : mounts;
+  const nativeEyes: NativeEyeRef | undefined = !hideNativeEyes
+    ? {
+        maskId: "face-mask",
+        maskShapeIds: eyeMaskIds,
+        shapeIds: [
+          ...(bodySurface?.eyeOverlays.map((s) => s.id) ?? []),
+          ...pupils.map((s) => s.id),
+        ],
+      }
+    : undefined;
+  const resolvedFace = faceTelemetry ?? frame.face;
   const result: Frame = {
     viewBox: { x: -158, y: -158, width: 316, height: 316 },
     palette: { ink, paper },
     resources,
     ...(bodySurface ? { surface: bodySurface.surface } : {}),
+    ...(resolvedFace ? { face: resolvedFace } : {}),
+    ...(nativeEyes ? { nativeEyes } : {}),
     shapes: [...baseShapes, ...foregroundShapes],
     mounts: resolvedMounts,
     slots: {
       "head.behind": 0,
       "stage.desk": deskSlot,
       "body.surface": surfaceSlot,
+      "face.eyes": faceEyesSlot,
       "head.overlay": headOverlaySlot,
       "stage.under-hands": underHandsSlot,
       "stage.over-hands": overHandsSlot,
     },
-    slotMasks: { "body.surface": "face-mask" },
+    slotMasks: { "body.surface": "face-mask", "face.eyes": "body-clip" },
     hitArea: headHitArea,
     anchors: [],
     bounds: { x: -158, y: -158, width: 316, height: 316 },
@@ -693,7 +871,7 @@ export const bloubRig: Rig = {
   name: "Bloub reference",
   colors: { body: "#0a0a0c", paper: "#f9f9f9" },
   variants: {
-    eyes: ["solid", "socket"],
+    eyes: ["solid", "socket", "none"],
     temperament: ["classic", "mellow", "spry", "steady"],
     material: BODY_MATERIALS,
     hands: HAND_VARIANTS,
@@ -701,6 +879,12 @@ export const bloubRig: Rig = {
   poseParameters: {
     state: { min: -1, max: SEQUENCE.length - 1, default: -1 },
     expression: { min: -1, max: 17, default: -1 },
+  },
+  channels: {
+    lift: { min: -24, max: 40, default: 0 },
+    sway: { min: -24, max: 24, default: 0 },
+    tilt: { min: -20, max: 20, default: 0 },
+    squash: { min: -0.22, max: 0.22, default: 0 },
   },
   parameters: {
     shape: { min: -1, max: 10, default: -1 },
@@ -769,7 +953,7 @@ export const bloubRig: Rig = {
       transition: "rig",
     };
   },
-  sample({ time, state, skinTime, skin, reducedMotion, prepared }) {
+  sample({ time, state, skinTime, skin, reducedMotion, motion, prepared }) {
     if (reducedMotion) {
       const selected = selectedState(skin),
         chosen = bloubStates[Math.max(0, selected)]!;
@@ -793,15 +977,20 @@ export const bloubRig: Rig = {
         skin.parameters.bodyHeight ?? 1,
         sampled.mounts,
       );
+      const material = (skin.variants?.material as BodyMaterial | undefined) ?? "matte";
+      const pawInk =
+        material === "matte" && skin.surface?.gradient
+          ? sampleSurfaceGradientColor(skin.surface.gradient, 0, 0.72)
+          : skin.colors.body!;
       const limbShapes = renderPawsMount({
         enabled: skin.variants?.hands === "paws",
         pawSize: skin.parameters.pawSize ?? 1,
-        material: (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+        material,
         time: chosen.posterTime,
         stateId: chosen.id,
         bodyPath: sampled.bodyPath,
         bodyAlpha: sampled.bodyAlpha,
-        ink: skin.colors.body!,
+        ink: pawInk,
         paper: skin.colors.paper!,
         mounts: sampled.mounts,
         bodyWidth: skin.parameters.bodyWidth ?? 1,
@@ -817,16 +1006,24 @@ export const bloubRig: Rig = {
         handGuide: state.handGuide,
         propReaction: state.propReaction,
       });
+      const eyeVariant =
+        skin.variants?.eyes === "none"
+          ? "none"
+          : skin.variants?.eyes === "socket"
+            ? "socket"
+            : "solid";
       return bloubFrame(
         sampled,
         skin.colors.body!,
         skin.colors.paper!,
-        skin.variants?.eyes === "socket" ? "socket" : "solid",
+        eyeVariant,
         cueShapes,
         fx,
         (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
         limbShapes,
         skin.markings,
+        resolveBloubFace(sampled, skin, state, chosen.id),
+        skin.surface,
       );
     }
     const intentStateId =
@@ -854,6 +1051,41 @@ export const bloubRig: Rig = {
     const effAudioLevel = speaking
       ? Math.max(state.audio.level, 0.28 + 0.22 * Math.sin(time * 9.5) ** 2)
       : state.audio.level;
+    const mLift = motion.lift ?? 0;
+    const mSway = motion.sway ?? 0;
+    const mTilt = motion.tilt ?? 0;
+    const mSquash = motion.squash ?? 0;
+    const hasMotionOverlay =
+      Math.abs(mLift) > 1e-4 ||
+      Math.abs(mSway) > 1e-4 ||
+      Math.abs(mTilt) > 1e-4 ||
+      Math.abs(mSquash) > 1e-4;
+    const effectiveBodyPhysics: BodyPhysicsState | undefined = hasMotionOverlay
+      ? {
+          ...(state.bodyPhysics ?? NEUTRAL_BODY_PHYSICS),
+          active: true,
+          offsetX: clamp(
+            (state.bodyPhysics?.offsetX ?? 0) + mSway / 100,
+            -0.32,
+            0.32,
+          ),
+          offsetY: clamp(
+            (state.bodyPhysics?.offsetY ?? 0) - mLift / 120,
+            -0.34,
+            0.32,
+          ),
+          rollDeg: clamp(
+            (state.bodyPhysics?.rollDeg ?? 0) + mTilt,
+            -28,
+            28,
+          ),
+          squash: clamp(
+            (state.bodyPhysics?.squash ?? 0) + mSquash,
+            -0.26,
+            0.26,
+          ),
+        }
+      : state.bodyPhysics;
     const sampled = engine.sample(local, {
       look: state.look,
       attention: state.attention,
@@ -866,7 +1098,7 @@ export const bloubRig: Rig = {
       audioLevel: effAudioLevel,
       audioPulse: state.audio.pulse,
       propReaction: state.propReaction,
-      bodyPhysics: state.bodyPhysics,
+      bodyPhysics: effectiveBodyPhysics,
     });
     const cueShapes = [
       ...(chosen
@@ -908,15 +1140,20 @@ export const bloubRig: Rig = {
           sampled.mounts,
         )
       : undefined;
+    const material = (skin.variants?.material as BodyMaterial | undefined) ?? "matte";
+    const pawInk =
+      material === "matte" && skin.surface?.gradient
+        ? sampleSurfaceGradientColor(skin.surface.gradient, 0, 0.72)
+        : skin.colors.body!;
     const limbShapes = renderPawsMount({
       enabled: skin.variants?.hands === "paws",
       pawSize: skin.parameters.pawSize ?? 1,
-      material: (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
+      material,
       time: local,
       stateId: chosen?.id,
       bodyPath: sampled.bodyPath,
       bodyAlpha: sampled.bodyAlpha,
-      ink: skin.colors.body!,
+      ink: pawInk,
       paper: skin.colors.paper!,
       mounts: sampled.mounts,
       bodyWidth: skin.parameters.bodyWidth ?? 1,
@@ -932,17 +1169,26 @@ export const bloubRig: Rig = {
       input: state.input,
       handGuide: state.handGuide,
       propReaction: state.propReaction,
+      bodyPhysics: effectiveBodyPhysics,
     });
+    const eyeVariant =
+      skin.variants?.eyes === "none"
+        ? "none"
+        : skin.variants?.eyes === "socket"
+          ? "socket"
+          : "solid";
     return bloubFrame(
       sampled,
       skin.colors.body!,
       skin.colors.paper!,
-      skin.variants?.eyes === "socket" ? "socket" : "solid",
+      eyeVariant,
       cueShapes,
       fx,
       (skin.variants?.material as BodyMaterial | undefined) ?? "matte",
       limbShapes,
       skin.markings,
+      resolveBloubFace(sampled, skin, state, chosen?.id),
+      skin.surface,
     );
   },
 };

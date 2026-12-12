@@ -865,14 +865,325 @@ export const propMagicWandData: DeclarativeAttachmentData = {
   },
 };
 
+export const kitsuneTailData: DeclarativeAttachmentData = {
+  version: 1,
+  id: "kitsune-tail",
+  name: "Kitsune Tail",
+  mount: "character.orbit",
+  slot: "head.behind",
+  defaultColor: "#f08a4b",
+  parameters: {
+    size: { min: 0.72, max: 1.35, default: 1 },
+  },
+  scaleParameter: "size",
+  scene: {
+    version: 1,
+    nodes: [
+      {
+        id: "tail-body",
+        geometry: {
+          kind: "chain",
+          root: [0.64, 0.24, -0.16],
+          length: 0.78,
+          segments: 7,
+          width: [0.11, 0.22],
+          angle: -0.35,
+          curl: -0.13,
+          gravity: -0.04,
+          stiffness: 0.44,
+          waveAmp: 0.12,
+          waveFreq: 2.3,
+          wavePhase: 0.6,
+          follow: 1.25,
+          cap: "round",
+        },
+        gradient: {
+          kind: "linear",
+          angle: -52,
+          stops: [
+            { offset: 0, color: "accent" },
+            { offset: 0.56, color: "accent" },
+            { offset: 0.8, color: "#ffd2a0" },
+            { offset: 1, color: "#fff5e6" },
+          ],
+        },
+        attrs: {
+          fill: "accent",
+          stroke: "ink",
+          "stroke-width": 0.032,
+          "stroke-linejoin": "round",
+        },
+      },
+    ],
+  },
+};
+
+export const flowingRibbonData: DeclarativeAttachmentData = {
+  version: 1,
+  id: "flowing-ribbon",
+  name: "Flowing Ribbon",
+  mount: "head.crown",
+  slot: "head.overlay",
+  defaultColor: "#e86f99",
+  parameters: {
+    size: { min: 0.72, max: 1.35, default: 1 },
+  },
+  scaleParameter: "size",
+  scene: {
+    version: 1,
+    nodes: [
+      {
+        id: "tail-left",
+        slot: "head.behind",
+        geometry: {
+          kind: "chain",
+          root: [-0.16, -0.09, -0.08],
+          length: 1.18,
+          segments: 6,
+          width: [0.068, 0.108],
+          angle: 3.46,
+          curl: -0.16,
+          gravity: 0.14,
+          stiffness: 0.42,
+          waveAmp: 0.15,
+          waveFreq: 2.6,
+          wavePhase: 0.7,
+          follow: 1.35,
+          cap: "round",
+        },
+        gradient: {
+          kind: "linear",
+          angle: 165,
+          stops: [
+            { offset: 0, color: "accent" },
+            { offset: 0.65, color: "accent" },
+            { offset: 1, color: "#ffd6e6" },
+          ],
+        },
+        attrs: {
+          fill: "accent",
+          stroke: "paper",
+          "stroke-width": 0.034,
+          "stroke-linejoin": "round",
+        },
+      },
+      {
+        id: "tail-right",
+        slot: "head.behind",
+        geometry: {
+          kind: "chain",
+          root: [0.16, -0.09, -0.08],
+          length: 1.18,
+          segments: 6,
+          width: [0.068, 0.108],
+          angle: -0.32,
+          curl: 0.16,
+          gravity: 0.14,
+          stiffness: 0.42,
+          waveAmp: 0.15,
+          waveFreq: 2.6,
+          wavePhase: 1.45,
+          follow: 1.35,
+          cap: "round",
+        },
+        gradient: {
+          kind: "linear",
+          angle: 15,
+          stops: [
+            { offset: 0, color: "accent" },
+            { offset: 0.65, color: "accent" },
+            { offset: 1, color: "#ffd6e6" },
+          ],
+        },
+        attrs: {
+          fill: "accent",
+          stroke: "paper",
+          "stroke-width": 0.034,
+          "stroke-linejoin": "round",
+        },
+      },
+      {
+        id: "loop-left",
+        geometry: {
+          kind: "path",
+          d: "M -0.02 -0.09 C -0.16 -0.27 -0.34 -0.22 -0.32 -0.06 C -0.3 0.06 -0.14 0.05 -0.02 -0.04 Z",
+        },
+        gradient: {
+          kind: "linear",
+          angle: 65,
+          stops: [
+            { offset: 0, color: "#ffb4cf" },
+            { offset: 0.6, color: "accent" },
+            { offset: 1, color: "accent" },
+          ],
+        },
+        attrs: {
+          fill: "accent",
+          stroke: "paper",
+          "stroke-width": 0.038,
+          "stroke-linejoin": "round",
+        },
+      },
+      {
+        id: "loop-right",
+        geometry: {
+          kind: "path",
+          d: "M 0.02 -0.09 C 0.16 -0.27 0.34 -0.22 0.32 -0.06 C 0.3 0.06 0.14 0.05 0.02 -0.04 Z",
+        },
+        gradient: {
+          kind: "linear",
+          angle: 115,
+          stops: [
+            { offset: 0, color: "#ffb4cf" },
+            { offset: 0.6, color: "accent" },
+            { offset: 1, color: "accent" },
+          ],
+        },
+        attrs: {
+          fill: "accent",
+          stroke: "paper",
+          "stroke-width": 0.038,
+          "stroke-linejoin": "round",
+        },
+      },
+      {
+        id: "knot",
+        geometry: { kind: "ellipse", cx: 0, cy: -0.075, rx: 0.088, ry: 0.078, z: 0.08 },
+        attrs: {
+          fill: "accent",
+          stroke: "paper",
+          "stroke-width": 0.034,
+        },
+      },
+    ],
+  },
+};
+
+export const signalAntennaData: DeclarativeAttachmentData = {
+  version: 1,
+  id: "signal-antenna",
+  name: "Signal Antenna",
+  mount: "head.crown",
+  slot: "head.overlay",
+  defaultColor: "#60a5fa",
+  parameters: {
+    size: { min: 0.72, max: 1.35, default: 1 },
+  },
+  scaleParameter: "size",
+  scene: {
+    version: 1,
+    variables: {
+      energy: { op: "smoothstep", args: [0.05, 0.95, { signal: "custom.energy" }] },
+      pulse: {
+        op: "mul",
+        args: [
+          { op: "sin", args: [{ op: "mul", args: [{ time: true }, 4.2] }] },
+          0.014,
+        ],
+      },
+      orbR: { op: "lerp", args: [0.115, 0.155, { variable: "energy" }] },
+      ringR: { op: "add", args: [{ op: "lerp", args: [0.165, 0.245, { variable: "energy" }] }, { variable: "pulse" }] },
+      ringOp: { op: "lerp", args: [0.38, 0.95, { variable: "energy" }] },
+      dashOff: { op: "mul", args: [{ time: true }, -0.18] },
+    },
+    nodes: [
+      {
+        id: "stalk",
+        geometry: {
+          kind: "chain",
+          root: [0, 0.02, 0.02],
+          length: 0.44,
+          segments: 5,
+          width: [0.044, 0.024],
+          angle: -1.57,
+          curl: 0.04,
+          stiffness: 0.45,
+          waveAmp: 0.14,
+          waveFreq: 3.1,
+          wavePhase: 0.5,
+          follow: 1.4,
+          cap: "round",
+        },
+        attrs: {
+          fill: "ink",
+          stroke: "paper",
+          "stroke-width": 0.024,
+          "stroke-linejoin": "round",
+        },
+      },
+      {
+        id: "aura-ring",
+        geometry: { kind: "ellipse", cx: 0.04, cy: -0.46, rx: 0.18, ry: 0.18, z: 0.04 },
+        motion: { kind: "spring", weight: 0.9, bend: 0.35, pivot: [0, 0.02] },
+        attrs: {
+          fill: "none",
+          stroke: "#60a5fa",
+          "stroke-width": 0.028,
+          "stroke-linecap": "round",
+          "stroke-dasharray": [0.075, 0.055],
+          "stroke-dashoffset": 0,
+          opacity: 0.5,
+        },
+      },
+      {
+        id: "orb",
+        geometry: { kind: "ellipse", cx: 0.04, cy: -0.46, rx: 0.12, ry: 0.12, z: 0.08 },
+        motion: { kind: "spring", weight: 0.9, bend: 0.35, pivot: [0, 0.02] },
+        attrs: {
+          fill: "#60a5fa",
+          stroke: "paper",
+          "stroke-width": 0.032,
+        },
+      },
+      {
+        id: "orb-shine",
+        geometry: { kind: "ellipse", cx: 0.005, cy: -0.495, rx: 0.042, ry: 0.042, z: 0.12 },
+        motion: { kind: "spring", weight: 0.9, bend: 0.35, pivot: [0, 0.02] },
+        gradient: {
+          kind: "radial",
+          center: [0.4, 0.4],
+          radius: 0.72,
+          stops: [
+            { offset: 0, color: "#ffffff", opacity: 0.95 },
+            { offset: 1, color: "#ffffff", opacity: 0 },
+          ],
+        },
+        attrs: { fill: "#ffffff" },
+      },
+    ],
+    channels: [
+      { path: ["nodes", 1, "geometry", "rx"], value: { variable: "ringR" } },
+      { path: ["nodes", 1, "geometry", "ry"], value: { variable: "ringR" } },
+      { path: ["nodes", 1, "attrs", "opacity"], value: { variable: "ringOp" } },
+      { path: ["nodes", 1, "attrs", "stroke-dashoffset"], value: { variable: "dashOff" } },
+      {
+        path: ["nodes", 1, "attrs", "stroke"],
+        value: { mixColor: { from: "#60a5fa", to: "#fb7185", t: { variable: "energy" } } },
+      },
+      { path: ["nodes", 2, "geometry", "rx"], value: { variable: "orbR" } },
+      { path: ["nodes", 2, "geometry", "ry"], value: { variable: "orbR" } },
+      {
+        path: ["nodes", 2, "attrs", "fill"],
+        value: { mixColor: { from: "#60a5fa", to: "#fb7185", t: { variable: "energy" } } },
+      },
+    ],
+  },
+};
+
 export const starHalo: Attachment = defineDeclarativeAttachment(starHaloData);
 export const propBoba: Attachment = defineDeclarativeAttachment(propBobaData);
 export const propMagicWand: Attachment = defineDeclarativeAttachment(propMagicWandData);
+export const kitsuneTail: Attachment = defineDeclarativeAttachment(kitsuneTailData);
+export const flowingRibbon: Attachment = defineDeclarativeAttachment(flowingRibbonData);
+export const signalAntenna: Attachment = defineDeclarativeAttachment(signalAntennaData);
 
 export const declarativeAttachmentData: readonly DeclarativeAttachmentData[] = [
   starHaloData,
   propBobaData,
   propMagicWandData,
+  kitsuneTailData,
+  flowingRibbonData,
+  signalAntennaData,
 ];
 
 export const declarativeAttachments: readonly {
@@ -882,4 +1193,7 @@ export const declarativeAttachments: readonly {
   { name: "Star Halo", attachment: starHalo },
   { name: "Bubble Tea", attachment: propBoba },
   { name: "Magic Wand", attachment: propMagicWand },
+  { name: "Kitsune Tail", attachment: kitsuneTail },
+  { name: "Flowing Ribbon", attachment: flowingRibbon },
+  { name: "Signal Antenna", attachment: signalAntenna },
 ];

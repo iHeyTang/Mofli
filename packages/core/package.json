@@ -17,6 +17,10 @@
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"
     },
+    "./canvas": {
+      "types": "./dist/canvas.d.ts",
+      "import": "./dist/canvas.js"
+    },
     "./radial": {
       "types": "./dist/radial.d.ts",
       "import": "./dist/radial.js"

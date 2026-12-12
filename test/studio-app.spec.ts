@@ -131,8 +131,9 @@ test('accessory library groups monochrome mounts, replaces variants, applies pre
  expect(Math.abs(afterWorkshop.height - beforeWorkshop.height)).toBeLessThan(0.5);
  expect(Math.abs(afterStage.height - beforeStage.height)).toBeLessThan(0.5);
  await page.getByRole('button',{name:'饰品',exact:true}).click();
- await expect(page.locator('.attachment-item')).toHaveCount(67);
- await expect(page.locator('.attachment-group')).toHaveCount(10);
+ await expect(page.locator('.attachment-item')).toHaveCount(76);
+ await expect(page.locator('.attachment-group')).toHaveCount(11);
+ await expect(page.getByRole('region',{name:'自定义眼型',exact:true}).locator('.attachment-item')).toHaveCount(6);
  await expect(page.getByRole('region',{name:'身体花纹',exact:true}).locator('.attachment-item')).toHaveCount(5);
  await expect(page.getByRole('region',{name:'互动道具',exact:true}).locator('.attachment-item')).toHaveCount(13);
  await expect(page.locator('.attachment-item input:checked')).toHaveCount(4);
@@ -181,7 +182,7 @@ test('Grove starts Studio as a source resource project', async ({ page }) => {
     await expect(page.locator('#avatar svg')).toHaveCount(1);
     await expect(page.locator(".workspace")).toHaveAccessibleName("Mallow 宠物预览");
     await page.getByRole('button', { name: '饰品', exact: true }).click();
-    await expect(page.locator('.attachment-item')).toHaveCount(67);
+    await expect(page.locator('.attachment-item')).toHaveCount(76);
     await page.getByRole('link', { name: '项目与导出' }).click();
     await expect(page.locator('#save-project')).toBeVisible();
     expect(errors).toEqual([]);
@@ -244,7 +245,8 @@ test('mount debugging follows real frames and clears when disabled', async ({pag
   await page.goto('http://127.0.0.1:14517/');
   await page.getByRole('button',{name:'挂载调试',exact:true}).click();
   const mounts = page.locator('#avatar [data-mount]');
-  await expect(mounts).toHaveCount(15);
+  await expect(mounts).toHaveCount(17);
+  await expect(page.locator('[data-mount="face.eyes/left"]')).toBeVisible();
   await expect(page.locator('[data-mount="head.eyes/left"]')).toBeVisible();
   await expect(page.locator('[data-mount="head.sides/left"]')).toBeVisible();
   await expect(page.locator('[data-mount="character.prop"]')).toBeVisible();
@@ -544,3 +546,215 @@ for (const viewport of [{width:390,height:844},{width:360,height:667},{width:768
   expect(exportedBundle.attachments[0].id).toBe("ai-pudding-berry");
   expect(errors).toEqual([]);
  });
+
+test("Studio custom eyes (Sparkle clipPath, Cyber LED Visor moods, glasses stacking, and native eye restore) work end-to-end", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/");
+  await expect(page.locator("#avatar svg")).toBeVisible();
+
+  const customEyesGroup = page.getByRole("group", { name: "自定义眼型" });
+  await expect(customEyesGroup).toBeVisible();
+
+  // Equip Sparkle Eyes — verify live <clipPath> rendered in SVG defs and native eye-0 removed from face-mask
+  await customEyesGroup.locator('button[data-custom-eye="eyes-sparkle"]').click();
+  await expect(customEyesGroup.locator('button[data-custom-eye="eyes-sparkle"]')).toHaveAttribute("aria-pressed", "true");
+  const sparkleCheck = await page.evaluate(() => {
+    const svg = document.querySelector("#avatar svg")!;
+    const clips = Array.from(svg.querySelectorAll("defs clipPath"));
+    const clippedPaths = Array.from(svg.querySelectorAll("path[clip-path]"));
+    const faceMask = Array.from(svg.querySelectorAll("defs mask")).find((m) => m.id.includes("66-61-63-65-2d-6d-61-73-6b"));
+    const maskChildren = faceMask ? faceMask.children.length : -1;
+    return { clips: clips.length, clippedPaths: clippedPaths.length, maskChildren };
+  });
+  expect(sparkleCheck.clips).toBeGreaterThanOrEqual(2);
+  expect(sparkleCheck.clippedPaths).toBeGreaterThanOrEqual(4);
+  expect(sparkleCheck.maskChildren).toBe(1);
+
+  // Stack round glasses alongside custom eyes without replacing them!
+  await page.getByRole("button", { name: "饰品", exact: true }).click();
+  await page.locator("#wear-round-glasses").check({ force: true });
+  await expect(page.locator("#wear-round-glasses")).toBeChecked();
+  await expect(customEyesGroup.locator('button[data-custom-eye="eyes-sparkle"]')).toHaveAttribute("aria-pressed", "true");
+
+  // Switch to Cyber LED Visor and trigger Angry expression (> < red LEDs)
+  await customEyesGroup.locator('button[data-custom-eye="eyes-visor"]').click();
+  await expect(customEyesGroup.locator('button[data-custom-eye="eyes-visor"]')).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "生气", exact: true }).click();
+  await page.waitForTimeout(220);
+  const angryLedCount = await page.evaluate(() => {
+    const svg = document.querySelector("#avatar svg")!;
+    return svg.querySelectorAll('path[stroke="#fb7185"]').length;
+  });
+  expect(angryLedCount).toBeGreaterThanOrEqual(2);
+
+  // Switch back to native 实心眼 — custom eye unwears automatically and native eyes restore
+  await page.getByRole("group", { name: "眼睛样式" }).getByRole("button", { name: "实心眼", exact: true }).click();
+  await expect(customEyesGroup.locator('button[data-custom-eye="eyes-visor"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("group", { name: "眼睛样式" }).getByRole("button", { name: "实心眼", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("Studio body gradients, parametric GPU materials, OffscreenCanvas renderer, Sprite Sheet export, and AI Patch dialog work end-to-end", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:14517/");
+  await expect(page.locator("#avatar svg")).toBeVisible();
+
+  // 1. Create custom gradient, pick stops sequentially on the OKLCH color wheel, add/remove stops, then verify Sunset preset
+  await page.locator('button[data-gradient="custom"]').click();
+  const stopGroup = page.getByRole("group", { name: "自定义渐变色标" });
+  await expect(stopGroup.locator("button[data-stop-index]")).toHaveCount(3);
+  const wheel = page.locator('canvas[aria-label="渐变色环取色器"]');
+  await expect(wheel).toBeVisible();
+  const wheelBox = (await wheel.boundingBox())!;
+  const beforeStop0 = await stopGroup.locator('button[data-stop-index="0"]').getAttribute("aria-label");
+  await page.mouse.click(wheelBox.x + wheelBox.width * 0.28, wheelBox.y + wheelBox.height * 0.65);
+  await expect(stopGroup.locator('button[data-stop-index="1"]')).toHaveAttribute("aria-pressed", "true");
+  const afterStop0 = await stopGroup.locator('button[data-stop-index="0"]').getAttribute("aria-label");
+  expect(afterStop0).not.toBe(beforeStop0);
+  await page.mouse.click(wheelBox.x + wheelBox.width * 0.55, wheelBox.y + wheelBox.height * 0.24);
+  await expect(stopGroup.locator('button[data-stop-index="2"]')).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "添加渐变色标" }).click();
+  await expect(stopGroup.locator("button[data-stop-index]")).toHaveCount(4);
+  await page.getByRole("button", { name: "删除色标 2" }).click({ force: true });
+  await expect(stopGroup.locator("button[data-stop-index]")).toHaveCount(3);
+  await page.locator('button[data-gradient="sunset"]').click();
+  await expect(page.locator('button[data-gradient="sunset"]')).toHaveAttribute("aria-pressed", "true");
+  const hasMatteGrad = await page.evaluate(() => {
+    const svg = document.querySelector("#avatar svg")!;
+    return svg.querySelectorAll("defs linearGradient").length >= 1;
+  });
+  expect(hasMatteGrad).toBe(true);
+
+  // 2. Switch to fluffy WebGL2 material — verify gradient + fluff/detail/sheen/shading render cleanly in real WebGL2
+  await page.getByRole("group", { name: "表面材质" }).getByRole("button", { name: "毛茸茸", exact: true }).click();
+  await expect(page.locator('#avatar svg [data-mofli-surface="fluffy"] canvas')).toHaveCount(1);
+  await expect(page.getByText("绒毛蓬松")).toBeVisible();
+
+  // 3. Test DOM-free OffscreenCanvas Canvas2D renderer + renderSpriteSheet directly in real browser
+  const root = process.cwd();
+  const canvasCheck = await page.evaluate(async (r) => {
+    const { PetEngine, validateSkin } = await import("/@fs" + r + "/packages/core/src/index.ts");
+    const { createCanvasRenderer, renderSpriteSheet } = await import("/@fs" + r + "/packages/core/src/canvas.ts");
+    const { bloubRig, doughSkin } = await import("/@fs" + r + "/packages/grove/src/index.ts");
+    const skin = validateSkin(
+      {
+        ...doughSkin,
+        id: "offscreen-demo",
+        variants: { ...(doughSkin.variants ?? {}), material: "velvet", hands: "paws" },
+        surface: {
+          gradient: {
+            kind: "linear",
+            angle: 110,
+            stops: [
+              { offset: 0, color: "#ff9a76" },
+              { offset: 1, color: "#8e4a8f" },
+            ],
+          },
+          params: { sheen: 1.4, outlineWidth: 2 },
+        },
+      },
+      bloubRig,
+    );
+    const engine = new PetEngine(bloubRig, skin, { pose: { state: 0 } });
+    const off = new OffscreenCanvas(256, 256);
+    const renderer = createCanvasRenderer(off);
+    renderer.render(engine.sample(0.25));
+    const ctx = off.getContext("2d")!;
+    const centerPx = ctx.getImageData(128, 145, 1, 1).data;
+    const cornerPx = ctx.getImageData(4, 4, 1, 1).data;
+    const sheet = renderSpriteSheet([engine.sample(0), engine.sample(0.3), engine.sample(0.6), engine.sample(0.9)], {
+      cellWidth: 128,
+      columns: 2,
+    });
+    const blob = await renderer.toBlob("image/png");
+    renderer.destroy();
+    return {
+      centerAlpha: centerPx[3],
+      centerR: centerPx[0],
+      cornerAlpha: cornerPx[3],
+      sheetW: sheet.width,
+      sheetH: sheet.height,
+      blobSize: blob.size,
+    };
+  }, root);
+  expect(canvasCheck.centerAlpha).toBeGreaterThan(200);
+  expect(canvasCheck.centerR).toBeGreaterThan(100);
+  expect(canvasCheck.cornerAlpha).toBe(0);
+  expect(canvasCheck.sheetW).toBe(256);
+  expect(canvasCheck.sheetH).toBe(256);
+  expect(canvasCheck.blobSize).toBeGreaterThan(1000);
+
+  // 4. Navigate to Project page, apply an AI incremental Patch, and test Canvas2D sprite sheet export button
+  await page.getByRole("link", { name: "项目与导出" }).click();
+  await expect(page.locator("#export-sprite-sheet")).toBeVisible();
+  const [sheetDownload] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15000 }),
+    page.locator("#export-sprite-sheet").click(),
+  ]);
+  expect(sheetDownload.suggestedFilename()).toMatch(/-spritesheet\.png$/);
+
+  await page.locator("#project-ai-patch").click();
+  await expect(page.locator(".ai-patch-summary")).toContainText("Body gradient:");
+  await page.locator("#project-ai-patch-textarea").fill(
+    JSON.stringify({
+      version: 1,
+      skin: {
+        variants: { material: "velvet" },
+        surface: { params: { outlineWidth: 2.5, outlineColor: "#2a1b2e" } },
+      },
+      attachments: { wear: [{ type: "round-glasses" }] },
+    }),
+  );
+  await page.locator("#project-ai-patch-submit").click();
+  await expect(page.locator("#avatar svg")).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "表面材质" }).getByRole("button", { name: "丝绒", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // 5. Switch main Workshop live stage to Canvas2D and back to SVG
+  await page.click("#toggle-render-mode");
+  await expect(page.locator("#avatar canvas")).toHaveCount(1);
+  await page.click("#toggle-render-mode");
+  await expect(page.locator("#avatar svg")).toHaveCount(1);
+
+  // 6. Export SpriteSheet Atlas JSON from Project page
+  await page.getByRole("link", { name: "项目与导出" }).click();
+  const [atlasDownload] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15000 }),
+    page.locator("#export-sprite-atlas").click(),
+  ]);
+  expect(atlasDownload.suggestedFilename()).toMatch(/-atlas\.json$/);
+  const atlasJson = JSON.parse(readFileSync((await atlasDownload.path())!, "utf8"));
+  expect(atlasJson.version).toBe(1);
+  expect(atlasJson.meta.app).toBe("mofli");
+  expect(atlasJson.frames.length).toBeGreaterThanOrEqual(4);
+  expect(atlasJson.frames[0].mounts["head.crown"]).toBeTruthy();
+
+  // 7. Playground multi-track BehaviorMixer, SVG/Canvas toggle, custom.energy signal & snapshot/restore
+  await page.getByRole("link", { name: "互动剧场" }).click();
+  await expect(page.locator("#pg-layer-float")).toBeVisible();
+  await page.click("#pg-layer-float");
+  await page.click("#pg-layer-tilt");
+  await expect(page.locator("#pg-layer-float")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#pg-layer-tilt")).toHaveAttribute("aria-pressed", "true");
+  await page.click("#pg-wear-antenna");
+  await page.locator("#pg-signal-energy").fill("0.92");
+  await page.click("#pg-snapshot-save");
+  await expect(page.locator("#pg-snapshot-restore")).toBeEnabled();
+  await page.click("#pg-layers-toggle-all");
+  await expect(page.locator("#pg-layer-float")).toHaveAttribute("aria-pressed", "false");
+  await page.click("#pg-snapshot-restore");
+  await expect(page.locator("#pg-layer-float")).toHaveAttribute("aria-pressed", "true");
+  await page.click("#pg-renderer-canvas");
+  await expect(page.locator("#pg-actor-a canvas")).toHaveCount(1);
+  await page.click("#pg-renderer-svg");
+  await expect(page.locator("#pg-actor-a svg")).toHaveCount(1);
+
+  expect(errors).toEqual([]);
+});

@@ -2,7 +2,7 @@
 
 [GitHub](https://github.com/iHeyTang/Mofli) · [Issues](https://github.com/iHeyTang/Mofli/issues)
 
-Mofli 的资源协议、校验、时钟、注册、绑定、纯 JSON 创作协议（`CreatureBundle`、`DeclarativeAttachmentData`、`MOFLI_JSON_SCHEMAS`）、动态道具状态、瞬态矢量特效、多宠协同与 SVG 渲染。默认入口不读取 DOM，浏览器能力位于 `@mofli/core/browser`。运行时无外部依赖。
+Mofli 的资源协议、校验、时钟、注册、绑定、纯 JSON 创作与增量 Patch 协议（`CreatureBundle`、`DeclarativeAttachmentData`、`applyBundlePatch`、`MOFLI_JSON_SCHEMAS`）、自定义眼型、多色体表渐变与参数化材质、多段柔性链条、自定义信号、多轨 `BehaviorMixer`、主动跳跃运动、引擎状态快照/还原、动态道具状态、瞬态矢量特效、多宠协同以及可插拔 SVG / Canvas2D（`@mofli/core/canvas`）渲染。默认入口不读取 DOM，浏览器能力位于 `@mofli/core/browser`。运行时无外部依赖。
 
 ## 使用 SDK
 

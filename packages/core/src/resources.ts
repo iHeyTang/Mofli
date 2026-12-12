@@ -13,6 +13,7 @@ export type SvgResource =
       stops: { offset: number; color: string; opacity?: number }[];
     }
   | { id: string; kind: "mask"; shapes: Shape[] }
+  | { id: string; kind: "clipPath"; shapes: Shape[] }
   | {
       id: string;
       kind: "linearGradient";

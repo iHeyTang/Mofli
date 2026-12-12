@@ -101,8 +101,17 @@ export const accessoryNames: Record<string, string> = {
   "prop-muyu": "电子木鱼",
   "prop-camera": "复古小相机",
   "star-halo": "星芒光环",
+  "kitsune-tail": "渐变小狐尾",
+  "flowing-ribbon": "飘逸双丝带",
+  "signal-antenna": "感应光球触角",
   "prop-boba": "珍珠奶茶",
   "prop-magic-wand": "星光魔法棒",
+  "eyes-sparkle": "星光卡通眼",
+  "eyes-cat": "软萌猫眼",
+  "eyes-button": "纽扣缝线眼",
+  "eyes-star": "闪耀星眼",
+  "eyes-visor": "赛博面罩眼",
+  "eyes-kaomoji": "颜文字线眼",
 };
 export const presetNames: Record<string, string> = {
   "cloud-boba": "云朵奶茶",

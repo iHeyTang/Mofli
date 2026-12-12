@@ -1147,4 +1147,17 @@ export class CueTracker {
       shapes: [...frame.shapes, ...emitted],
     };
   }
+
+  snapshot() {
+    return structuredClone({
+      cues: this.cues,
+      serial: this.serial,
+    });
+  }
+
+  restore(data: ReturnType<CueTracker["snapshot"]>) {
+    const clean = structuredClone(data);
+    this.cues = clean.cues ?? [];
+    this.serial = clean.serial ?? 0;
+  }
 }

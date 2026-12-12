@@ -3,10 +3,14 @@ import {
   PetEngine,
   SecondaryMotionSolver,
   WardrobeController,
+  applyBundlePatch,
   buildAiAuthoringPrompt,
+  buildAiPatchPrompt,
   composeAttachments,
+  describeCreature,
   resolveHandGuide,
   resolvePropStates,
+  sampleTimeline,
   sanitizeCreatureBundle,
   type CreatureBundle,
   type CueKind,
@@ -18,9 +22,13 @@ import {
   type RigPose,
   type SemanticIntent,
   type Skin,
+  type SkinSurfaceStyle,
+  type SurfaceGradient,
   type SurfaceMark,
+  type SurfaceParams,
   type WardrobeTransitionOptions,
 } from "@mofli/core";
+import { renderSpriteSheet } from "@mofli/core/canvas";
 import {
   bindDomActivity,
   createAudioReactivity,
@@ -107,6 +115,7 @@ export class StudioModel {
   activeItem = 0;
   playing = true;
   debug = false;
+  renderMode: "svg" | "canvas" = "svg";
   zoom = 1;
   exportingGif = false;
   activeIntent: SemanticIntent | null = null;
@@ -187,6 +196,7 @@ export class StudioModel {
                   ? { variants: { ...(base.variants ?? {}), ...draft.variants } }
                   : {}),
                 ...(draft.design !== undefined ? { design: draft.design } : {}),
+                ...(draft.surface !== undefined ? { surface: draft.surface } : {}),
                 ...(draft.markings !== undefined ? { markings: draft.markings } : {}),
               },
               rigConfig: { ...base.rigConfig, ...draft.rigConfig },
@@ -762,11 +772,35 @@ export class StudioModel {
       "已复制 AI 创作提示词，直接发给任意大模型即可生成角色",
     );
   }
+  copyAiPatchPrompt() {
+    return this.copyText(
+      buildAiPatchPrompt(this.exportBundle(), registry),
+      "已复制当前角色的状态摘要与 AI 增量微调提示词",
+    );
+  }
   copyAiSchema() {
     return this.copyText(
       JSON.stringify(MOFLI_JSON_SCHEMAS.creatureBundle, null, 2),
       "已复制 CreatureBundle JSON Schema",
     );
+  }
+  describeCurrentCreature() {
+    return describeCreature(this.exportBundle(), registry);
+  }
+  applyPatchJsonText(rawText: string): { changed: string[]; warnings: string[] } {
+    const trimmed = rawText.trim();
+    if (!trimmed) throw new Error("请先粘贴 Patch JSON 内容");
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+    const body = fenced ? fenced[1]!.trim() : trimmed;
+    const parsed = JSON.parse(body);
+    const res = applyBundlePatch(this.exportBundle(), parsed, registry);
+    this.import(res.bundle, { sanitize: false });
+    this.changed(
+      res.changed.length
+        ? `已应用增量 Patch（修改 ${res.changed.length} 项）`
+        : "Patch 已解析，无字段变更",
+    );
+    return { changed: res.changed, warnings: res.warnings };
   }
   choose(skin: Skin) {
     const same = skin.rig === this.skin.rig;
@@ -927,9 +961,20 @@ export class StudioModel {
     this.changed();
   }
   color(key: string, value: string) {
+    let nextSkin: Skin = { ...this.skin, colors: { ...this.skin.colors, [key]: value } };
+    // Choosing a solid body color clears an active body gradient so the solid swatch applies immediately
+    if (key === "body" && nextSkin.surface?.gradient) {
+      const { gradient: _g, ...restSurface } = nextSkin.surface;
+      if (Object.keys(restSurface).length > 0) {
+        nextSkin = { ...nextSkin, surface: restSurface };
+      } else {
+        const { surface: _s, ...restSkin } = nextSkin;
+        nextSkin = restSkin;
+      }
+    }
     this.engine.setCharacter(
       {
-        skin: { ...this.skin, colors: { ...this.skin.colors, [key]: value } },
+        skin: nextSkin,
         rigConfig: this.config,
         pose: this.pose,
       },
@@ -937,6 +982,77 @@ export class StudioModel {
       { restart: false },
     );
     this.changed();
+  }
+  setSurfaceGradient(gradient: SurfaceGradient | null, silent = false) {
+    const prev = this.skin.surface ?? {};
+    const nextSurface: SkinSurfaceStyle = {
+      ...(prev.params ? { params: prev.params } : {}),
+      ...(gradient ? { gradient } : {}),
+    };
+    const nextSkin: Skin =
+      nextSurface.gradient || nextSurface.params
+        ? { ...this.skin, surface: nextSurface }
+        : (() => {
+            const { surface: _removed, ...rest } = this.skin;
+            return rest;
+          })();
+    this.engine.setCharacter(
+      { skin: nextSkin, rigConfig: this.config, pose: this.pose },
+      this.time,
+      { restart: false },
+    );
+    this.changed(
+      silent ? undefined : gradient ? "已切换身体多色渐变" : "已切回身体纯色",
+    );
+  }
+  setSurfaceParam<K extends keyof SurfaceParams>(key: K, value: SurfaceParams[K] | undefined) {
+    const prev = this.skin.surface ?? {};
+    const nextParams: SurfaceParams = { ...(prev.params ?? {}) };
+    if (value === undefined) delete nextParams[key];
+    else nextParams[key] = value;
+    const nextSurface: SkinSurfaceStyle = {
+      ...(prev.gradient ? { gradient: prev.gradient } : {}),
+      ...(Object.keys(nextParams).length ? { params: nextParams } : {}),
+    };
+    const nextSkin: Skin =
+      nextSurface.gradient || nextSurface.params
+        ? { ...this.skin, surface: nextSurface }
+        : (() => {
+            const { surface: _removed, ...rest } = this.skin;
+            return rest;
+          })();
+    this.engine.setCharacter(
+      { skin: nextSkin, rigConfig: this.config, pose: this.pose },
+      this.time,
+      { restart: false },
+    );
+    this.changed();
+  }
+  resetSurfaceParams() {
+    if (!this.skin.surface?.params) return;
+    const { params: _removed, ...restSurface } = this.skin.surface;
+    const nextSkin: Skin = restSurface.gradient
+      ? { ...this.skin, surface: restSurface }
+      : (() => {
+          const { surface: _s, ...restSkin } = this.skin;
+          return restSkin;
+        })();
+    this.engine.setCharacter(
+      { skin: nextSkin, rigConfig: this.config, pose: this.pose },
+      this.time,
+      { restart: false },
+    );
+    this.changed("已重置材质微调参数");
+  }
+  resetSurfaceStyle() {
+    if (!this.skin.surface) return;
+    const { surface: _removed, ...rest } = this.skin;
+    this.engine.setCharacter(
+      { skin: rest, rigConfig: this.config, pose: this.pose },
+      this.time,
+      { restart: false },
+    );
+    this.changed("已重置体表渐层与材质参数");
   }
   setVariant(key: string, value: string) {
     let nextConfig = this.config;
@@ -1123,6 +1239,68 @@ export class StudioModel {
       this.changed("PNG 导出失败：" + (err instanceof Error ? err.message : String(err)));
     }
   }
+  async exportSpriteSheet(includeAtlas = false) {
+    try {
+      const itemDuration = Math.max(0.8, this.items[this.selectedItem]?.duration ?? 2.0);
+      const count = 8;
+      const fps = Math.max(4, Math.min(24, Math.round(count / itemDuration)));
+      const samples = sampleTimeline(this.engine, {
+        from: this.timelineStart,
+        duration: count / fps,
+        fps,
+        attachments: this.attachmentInstances(),
+        secondaryMotion: true,
+        preserveState: true,
+      });
+      const sheet = renderSpriteSheet(
+        samples.map((s) => s.frame),
+        {
+          cellWidth: 256,
+          cellHeight: 256,
+          columns: 4,
+          fps,
+          name: this.skin.id,
+          createSurface: (w, h) => {
+            const c = document.createElement("canvas");
+            c.width = w;
+            c.height = h;
+            return c;
+          },
+        },
+      );
+      if (includeAtlas) {
+        const atlasBlob = new Blob([JSON.stringify(sheet.atlas, null, 2)], {
+          type: "application/json",
+        });
+        const atlasUrl = URL.createObjectURL(atlasBlob);
+        const atlasLink = document.createElement("a");
+        atlasLink.href = atlasUrl;
+        atlasLink.download = `${this.skin.id}-atlas.json`;
+        atlasLink.click();
+        setTimeout(() => URL.revokeObjectURL(atlasUrl), 1000);
+        this.changed("已导出引擎无关精灵图集 Atlas JSON（含帧坐标与挂载点）");
+        return;
+      }
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        if (sheet.surface.convertToBlob) {
+          sheet.surface.convertToBlob({ type: "image/png" }).then(resolve, reject);
+        } else if (sheet.surface.toBlob) {
+          sheet.surface.toBlob((b) => (b ? resolve(b) : reject(new Error("Empty blob"))), "image/png");
+        } else {
+          reject(new Error("Canvas export unavailable"));
+        }
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${this.skin.id}-spritesheet.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.changed("已通过 Canvas2D 导出 8 帧透明精灵表 PNG");
+    } catch (err) {
+      this.changed("精灵表导出失败：" + (err instanceof Error ? err.message : String(err)));
+    }
+  }
   async exportGif() {
     if (this.exportingGif) return;
     this.exportingGif = true;
@@ -1294,6 +1472,9 @@ export class StudioModel {
         ...(Object.keys(variantDiff).length ? { variants: variantDiff } : {}),
         ...(this.skin.design !== base.design && this.skin.design !== undefined
           ? { design: this.skin.design }
+          : {}),
+        ...(this.skin.surface !== base.surface && this.skin.surface !== undefined
+          ? { surface: this.skin.surface }
           : {}),
         ...(this.skin.markings?.length ? { markings: this.skin.markings } : {}),
         rigConfig: Object.fromEntries(

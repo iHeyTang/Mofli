@@ -9,19 +9,24 @@ import {
   type AttachmentTapEvent,
   type PetController,
   type PetEventMap,
+  type PetPerformanceState,
+  type PetRendererOption,
 } from "./browser.js";
 import type { AttachmentRef, PetRegistry } from "./pet-config.js";
 import type {
   BodyContactSignal,
+  BodyLocomotionSignal,
   BodyMotionSignal,
   CueSignal,
   EngineOptions,
+  HopSignal,
   PetSequence,
   PhysicsImpulse,
   PropStateSignal,
   PropStateSpec,
   Rig,
   SemanticIntent,
+  SkinSurfaceStyle,
   WardrobeTransitionOptions,
 } from "./index.js";
 
@@ -38,9 +43,17 @@ export type FloatingPetOptions = {
   draggable?: boolean;
   /** z-index of floating host (default 9999). */
   zIndex?: number;
+  /** Rendering backend: "svg" (default), "canvas", or a custom FrameRenderer / factory. */
+  renderer?: PetRendererOption;
   /** Idle seconds before gentle doze (default 18). */
   idleDozeAfter?: number;
   reducedMotion?: boolean;
+  /** Cap active render frame rate (e.g. 30 for low-power floating widgets). */
+  maxFps?: number | null;
+  /** Lower frame rate while sleeping/dozing (e.g. 15). */
+  idleFps?: number | null;
+  pauseWhenOffscreen?: boolean;
+  pauseWhenHidden?: boolean;
   rigConfig?: EngineOptions["rigConfig"];
   pose?: EngineOptions["pose"];
   onPet?: (intensity: number) => void;
@@ -72,6 +85,9 @@ export interface FloatingPetController {
   getAttachments(): AttachmentRef[];
   impulse(signal: PhysicsImpulse): void;
   feedMotion(signal: BodyMotionSignal): void;
+  setLocomotion(signal: BodyLocomotionSignal | null): void;
+  clearLocomotion(): void;
+  hop(signal?: HopSignal): void;
   setContact(contact: BodyContactSignal | null): void;
   setContacts(contacts: readonly BodyContactSignal[]): void;
   clearContact(): void;
@@ -96,6 +112,10 @@ export interface FloatingPetController {
   finishStream(nextState?: AgentState, options?: { keepBubbleMs?: number }): void;
   connectAudio(source: AudioSource, audioContext?: AudioContext): Promise<void>;
   connectMicrophone(): Promise<void>;
+  setSurface(surface: SkinSurfaceStyle | null): void;
+  setMaxFps(fps: number | null): void;
+  setIdleFps(fps: number | null): void;
+  getPerformanceState(): PetPerformanceState;
   setPosition(x: number, y: number): void;
   destroy(): void;
 }
@@ -244,10 +264,15 @@ export function createFloatingPet(
   const pet = options.registry
     ? createPet({
         container: stage,
+        renderer: options.renderer,
         registry: options.registry,
         config: options.config,
         reducedMotion: options.reducedMotion,
         idleDozeAfter: options.idleDozeAfter,
+        maxFps: options.maxFps,
+        idleFps: options.idleFps,
+        pauseWhenOffscreen: options.pauseWhenOffscreen,
+        pauseWhenHidden: options.pauseWhenHidden,
         onPet: options.onPet,
         onTap: options.onTap,
         onPropTap: options.onPropTap,
@@ -256,12 +281,17 @@ export function createFloatingPet(
       })
     : createPet({
         container: stage,
+        renderer: options.renderer,
         rig: options.rig!,
         skin: options.skin,
         reducedMotion: options.reducedMotion,
         rigConfig: options.rigConfig,
         pose: options.pose,
         idleDozeAfter: options.idleDozeAfter,
+        maxFps: options.maxFps,
+        idleFps: options.idleFps,
+        pauseWhenOffscreen: options.pauseWhenOffscreen,
+        pauseWhenHidden: options.pauseWhenHidden,
         onPet: options.onPet,
         onTap: options.onTap,
         onPropTap: options.onPropTap,
@@ -428,6 +458,9 @@ export function createFloatingPet(
     getAttachments: () => pet.getAttachments(),
     impulse: (sig) => pet.impulse(sig),
     feedMotion: (sig) => pet.feedMotion(sig),
+    setLocomotion: (sig) => pet.setLocomotion(sig),
+    clearLocomotion: () => pet.clearLocomotion(),
+    hop: (sig) => pet.hop(sig),
     setContact: (contact) => pet.setContact(contact),
     setContacts: (contacts) => pet.setContacts(contacts),
     clearContact: () => pet.clearContact(),
@@ -442,6 +475,10 @@ export function createFloatingPet(
     finishStream: (nextState, opts) => adapter.finishStream(nextState, opts),
     connectAudio: (source, ctx) => pet.connectAudio(source, ctx),
     connectMicrophone: () => pet.connectMicrophone(),
+    setSurface: (surface) => pet.setSurface(surface),
+    setMaxFps: (fps) => pet.setMaxFps(fps),
+    setIdleFps: (fps) => pet.setIdleFps(fps),
+    getPerformanceState: () => pet.getPerformanceState(),
     setPosition,
     destroy() {
       abort.abort();

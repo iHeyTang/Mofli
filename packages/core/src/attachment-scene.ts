@@ -1,4 +1,10 @@
 import {
+  FACE_MOODS,
+  NEUTRAL_FACE_TELEMETRY,
+  type FaceMood,
+  type FaceTelemetry,
+} from "./face.js";
+import {
   resolveSceneChannels,
   validateSceneChannels,
   type SceneChannels,
@@ -48,9 +54,43 @@ export type AttachmentMotion =
       squash?: number;
       pivot?: readonly [number, number];
     };
+export type EyeNodeRole =
+  | "always"
+  | "open"
+  | "pupil"
+  | "closed"
+  | "smile"
+  | "heart";
+
+export interface EyeRigConfig {
+  /**
+   * Automatic blink mode for custom eyes (default "squash"):
+   * - "squash": smoothly squashes Y by eye.open (zero-channel blinking for static shapes)
+   * - "clip": closes eyelid opening/curtain without distorting interior pupils/highlights
+   * - "none": disables automatic blink transform so authors control blinks directly
+   */
+  autoBlink?: "squash" | "clip" | "none";
+  /** Scale eye local coordinates proportionally with rig eyeWidth / eyeHeight controls (default true). */
+  autoScale?: boolean;
+  /** Apply expression-driven per-eye tilt (default true). */
+  autoTilt?: boolean;
+  /** Max [x, y] gaze travel in mount units for role="pupil" nodes (default [0.045, 0.035]). */
+  pupilRange?: readonly [number, number];
+}
+
 interface Binding {
-  localTransform?:readonly [number,number,number,number,number,number];
+  localTransform?: readonly [number, number, number, number, number, number];
   member?: string;
+  /** When member === "both", mirrors X across right eye (default true; set false for uniform directional highlights). */
+  mirrorX?: boolean;
+  /** Optional semantic eye role for zero-boilerplate blink, smile, heart, and gaze pupil tracking. */
+  role?: EyeNodeRole;
+  /** Optional discrete FaceMood filter — node renders only when active mood is in this list. */
+  moods?: readonly FaceMood[];
+  /** Optional earlier closed node ID in this scene to clip this node against via an isolated <clipPath>. */
+  clipTo?: string;
+  /** When true, node registers a clipPath for other nodes' clipTo without rendering visibly itself. */
+  clipOnly?: boolean;
   surface?: boolean;
   motion?: AttachmentMotion;
   z?: number;
@@ -60,6 +100,32 @@ interface Binding {
   behindDepth?: number;
   fadeDepth?: readonly [number, number];
 }
+export interface AttachmentChainGeometry {
+  kind: "chain";
+  root?: AttachmentPoint;
+  segments: number;
+  length: number;
+  width: number | readonly [number, number];
+  angle?: number;
+  curl?: number;
+  gravity?: number;
+  stiffness?: number;
+  waveAmp?: number;
+  waveFreq?: number;
+  wavePhase?: number;
+  follow?: number;
+  cap?: "round" | "flat";
+  depthStep?: number;
+}
+
+export interface AttachmentNodeGradient {
+  kind: "linear" | "radial";
+  angle?: number;
+  center?: readonly [number, number];
+  radius?: number;
+  stops: readonly { offset: number; color: string; opacity?: number }[];
+}
+
 export type AttachmentGeometry =
   | {
       kind: "ellipse";
@@ -146,19 +212,25 @@ export type AttachmentGeometry =
       kind: "cubic";
       start: readonly [number, number];
       segments: readonly Cubic[];
-    };
+    }
+  | AttachmentChainGeometry;
 export interface AttachmentNodeAttrs {
   fill?: string;
+  "fill-rule"?: "nonzero" | "evenodd";
   stroke?: string;
   "stroke-width"?: number;
   "stroke-linecap"?: "butt" | "round" | "square";
   "stroke-linejoin"?: "miter" | "round" | "bevel";
+  "stroke-dasharray"?: string | readonly number[];
+  "stroke-dashoffset"?: number;
   opacity?: number;
 }
 export interface AttachmentNode extends Binding {
   id: string;
   geometry: AttachmentGeometry;
   attrs: AttachmentNodeAttrs;
+  /** Optional local linear or radial gradient fill scoped to this node's projected bounds. */
+  gradient?: AttachmentNodeGradient;
 }
 export interface AttachmentMesh {
   kind: "mesh";
@@ -187,6 +259,12 @@ export interface AttachmentDefinition {
   /** Optional upward offset (along -down in mount space), applied after scaling. */
   liftParameter?: string;
   space?: "projected" | "flat";
+  /** Optional fallback color for semantic `"accent"` tokens when no per-instance color override is provided. */
+  defaultColor?: string;
+  /** When true (default for mount "face.eyes"), suppresses the rig's native eyes while worn. */
+  replacesEyes?: boolean;
+  /** Optional declarative eye-rigging options for custom eye attachments. */
+  eyeRig?: EyeRigConfig;
   /** Optional declarative hand placement & interaction zones for rigs with articulated hands. */
   handGuide?: HandPoseGuide;
   /** Optional declarative interactive states supported by this prop. */
@@ -196,7 +274,7 @@ export interface AttachmentDefinition {
   scene: AttachmentScene | ((input: AttachmentSceneInput) => AttachmentScene);
 }
 
-/** Pure JSON serializable accessory or interactive prop definition (zero executable code). */
+/** Pure JSON serializable accessory, custom eye, or interactive prop definition (zero executable code). */
 export interface DeclarativeAttachmentData {
   version: 1;
   id: string;
@@ -207,6 +285,9 @@ export interface DeclarativeAttachmentData {
   scaleParameter?: string;
   liftParameter?: string;
   space?: "projected" | "flat";
+  defaultColor?: string;
+  replacesEyes?: boolean;
+  eyeRig?: EyeRigConfig;
   handGuide?: HandPoseGuide;
   states?: PropStateSpec[];
   hitArea?: AttachmentHitBox;
@@ -354,6 +435,7 @@ function geometryPoints(
     | { kind: "sphereHull" }
     | { kind: "tube" }
     | { kind: "sculpt" }
+    | { kind: "chain" }
   >,
 ): { points: readonly AttachmentPoint[]; closed: boolean } {
   switch (g.kind) {
@@ -544,6 +626,8 @@ function unitScale(ctx: AttachmentContext, member?: string): number {
     (fz.y - o.y) ** 2;
   return Math.sqrt(sum / 2);
 }
+const DASHARRAY_RE = /^\s*\d+(?:\.\d+)?(?:\s*[,\s]\s*\d+(?:\.\d+)?){0,15}\s*$/;
+
 function resolveNodeAttrs(
   attrs: AttachmentNodeAttrs,
   palette: AttachmentPalette,
@@ -571,19 +655,214 @@ function resolveNodeAttrs(
     !["miter", "round", "bevel"].includes(attrs["stroke-linejoin"])
   )
     throw new Error("Invalid scene stroke linejoin");
+  if (
+    attrs["fill-rule"] !== undefined &&
+    attrs["fill-rule"] !== "nonzero" &&
+    attrs["fill-rule"] !== "evenodd"
+  )
+    throw new Error("Invalid scene fill-rule");
+  if (attrs["stroke-dasharray"] !== undefined) {
+    const rawDash = attrs["stroke-dasharray"];
+    const validDash =
+      typeof rawDash === "string"
+        ? DASHARRAY_RE.test(rawDash)
+        : Array.isArray(rawDash) &&
+          rawDash.length > 0 &&
+          rawDash.length <= 12 &&
+          rawDash.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0);
+    if (!validDash) throw new Error("Invalid scene stroke-dasharray");
+  }
+  if (
+    attrs["stroke-dashoffset"] !== undefined &&
+    !Number.isFinite(attrs["stroke-dashoffset"])
+  )
+    throw new Error("Invalid scene stroke-dashoffset");
   const out: Record<string, string | number> = {
     fill:
       attrs.fill !== undefined ? resolveColor(attrs.fill, palette) : "none",
     "stroke-linejoin": attrs["stroke-linejoin"] ?? "round",
   };
+  if (attrs["fill-rule"] !== undefined) out["fill-rule"] = attrs["fill-rule"];
   if (attrs.stroke !== undefined)
     out.stroke = resolveColor(attrs.stroke, palette);
   if (attrs["stroke-width"] !== undefined)
     out["stroke-width"] = Number((attrs["stroke-width"] * strokeScale).toFixed(3));
   if (attrs["stroke-linecap"] !== undefined)
     out["stroke-linecap"] = attrs["stroke-linecap"];
+  if (attrs["stroke-dasharray"] !== undefined) {
+    const rawDash = attrs["stroke-dasharray"];
+    const nums = (
+      typeof rawDash === "string" ? rawDash.trim().split(/[\s,]+/).map(Number) : rawDash
+    ).map((n) => Number((n * strokeScale).toFixed(3)));
+    out["stroke-dasharray"] = nums.join(" ");
+  }
+  if (attrs["stroke-dashoffset"] !== undefined) {
+    out["stroke-dashoffset"] = Number(
+      (attrs["stroke-dashoffset"] * strokeScale).toFixed(3),
+    );
+  }
   if (attrs.opacity !== undefined) out.opacity = attrs.opacity;
   return out;
+}
+
+/**
+ * Pure deterministic solver for declarative multi-segment flexible bone chains (tails, drooping ears,
+ * ribbons, antennae). Returns local 3D ribbon outline points ready for mount projection.
+ */
+export function solveBoneChainRibbon(
+  g: AttachmentChainGeometry,
+  time: number,
+  dynamics?: { swayX: number; swayY: number; twist: number; squash: number },
+  options?: { flipX?: boolean; phaseOffset?: number },
+): { spine: AttachmentPoint[]; outline: AttachmentPoint[] } {
+  const segs = Math.round(g.segments);
+  if (
+    !Number.isInteger(segs) ||
+    segs < 2 ||
+    segs > 8 ||
+    !Number.isFinite(g.length) ||
+    g.length <= 0.02 ||
+    g.length > 3
+  ) {
+    throw new Error("Invalid chain geometry segments or length");
+  }
+  const root = g.root ?? [0, 0, 0];
+  if (root.length !== 3 || !root.every(Number.isFinite)) {
+    throw new Error("Invalid chain root");
+  }
+  const [w0, w1] = Array.isArray(g.width) ? g.width : [g.width, g.width];
+  if (
+    !Number.isFinite(w0) ||
+    !Number.isFinite(w1) ||
+    w0 <= 0.002 ||
+    w1 <= 0.002 ||
+    w0 > 0.6 ||
+    w1 > 0.6
+  ) {
+    throw new Error("Invalid chain width");
+  }
+  const baseAngle = g.angle ?? Math.PI * 0.5;
+  const curl = g.curl ?? 0;
+  const gravity = g.gravity ?? 0;
+  const stiffness = Math.max(0.08, Math.min(1, g.stiffness ?? 0.45));
+  const waveAmp = g.waveAmp ?? 0.16;
+  const waveFreq = g.waveFreq ?? 2.6;
+  const wavePhase = g.wavePhase ?? 0.72;
+  const follow = g.follow ?? 1;
+  const depthStep = g.depthStep ?? 0;
+  if (
+    ![baseAngle, curl, gravity, stiffness, waveAmp, waveFreq, wavePhase, follow, depthStep].every(
+      Number.isFinite,
+    )
+  ) {
+    throw new Error("Nonfinite chain parameter");
+  }
+
+  const flip = Boolean(options?.flipX);
+  const phaseOff = options?.phaseOffset ?? 0;
+  const sx = dynamics?.swayX ?? 0;
+  const sy = dynamics?.swayY ?? 0;
+  const twist = dynamics?.twist ?? 0;
+  const squash = dynamics?.squash ?? 0;
+
+  const rx = flip ? -root[0] : root[0];
+  let curAngle = flip ? Math.PI - baseAngle : baseAngle;
+  const curlDir = flip ? -curl : curl;
+  const segLen = (g.length / segs) * (1 + Math.max(-0.15, Math.min(0.15, squash * 0.12)));
+
+  const spine: AttachmentPoint[] = [[rx, root[1], root[2]]];
+  for (let i = 0; i < segs; i++) {
+    const u = (i + 1) / segs;
+    const flex = Math.pow(u, 1.3) / Math.max(0.18, stiffness);
+    const wave =
+      waveAmp * Math.sin(time * waveFreq - i * wavePhase + phaseOff) * Math.min(2.2, flex * 0.65);
+    const perpX = -Math.sin(curAngle);
+    const perpY = Math.cos(curAngle);
+    const inertial =
+      follow *
+      Math.min(2.4, flex * 0.6) *
+      ((perpX * sx + perpY * sy) * 0.62 + twist * 0.35);
+    const gravBend =
+      gravity * Math.min(2.0, flex * 0.5) * Math.cos(curAngle) * 0.28;
+    const delta = Math.max(-1.1, Math.min(1.1, curlDir + wave + inertial + gravBend));
+    curAngle += delta;
+    const prev = spine[spine.length - 1]!;
+    spine.push([
+      prev[0] + Math.cos(curAngle) * segLen,
+      prev[1] + Math.sin(curAngle) * segLen,
+      prev[2] + depthStep / segs,
+    ]);
+  }
+
+  // Subdivide spine with Catmull-Rom interpolation for silky organic silhouettes
+  const dense: AttachmentPoint[] = [];
+  const sub = 3;
+  for (let i = 0; i < spine.length - 1; i++) {
+    const p0 = spine[Math.max(0, i - 1)]!;
+    const p1 = spine[i]!;
+    const p2 = spine[i + 1]!;
+    const p3 = spine[Math.min(spine.length - 1, i + 2)]!;
+    const steps = i === spine.length - 2 ? sub : sub - 1;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / sub;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const cr = (a: number, b: number, c: number, d: number) =>
+        0.5 *
+        (2 * b +
+          (-a + c) * t +
+          (2 * a - 5 * b + 4 * c - d) * t2 +
+          (-a + 3 * b - 3 * c + d) * t3);
+      dense.push([
+        cr(p0[0], p1[0], p2[0], p3[0]),
+        cr(p0[1], p1[1], p2[1], p3[1]),
+        cr(p0[2], p1[2], p2[2], p3[2]),
+      ]);
+    }
+  }
+
+  const rightRail: AttachmentPoint[] = [];
+  const leftRail: AttachmentPoint[] = [];
+  const lastIdx = dense.length - 1;
+  for (let i = 0; i <= lastIdx; i++) {
+    const prev = dense[Math.max(0, i - 1)]!;
+    const next = dense[Math.min(lastIdx, i + 1)]!;
+    const tx = next[0] - prev[0];
+    const ty = next[1] - prev[1];
+    const len = Math.hypot(tx, ty) || 1;
+    const nx = -ty / len;
+    const ny = tx / len;
+    const u = i / Math.max(1, lastIdx);
+    const r = w0 + (w1 - w0) * u;
+    const pt = dense[i]!;
+    rightRail.push([pt[0] + nx * r, pt[1] + ny * r, pt[2]]);
+    leftRail.push([pt[0] - nx * r, pt[1] - ny * r, pt[2]]);
+  }
+
+  const outline: AttachmentPoint[] = [...rightRail];
+  const roundCap = g.cap !== "flat";
+  if (roundCap) {
+    const tip = dense[lastIdx]!;
+    const prevTip = dense[Math.max(0, lastIdx - 1)]!;
+    const tipAng = Math.atan2(tip[1] - prevTip[1], tip[0] - prevTip[0]);
+    for (let k = 1; k <= 4; k++) {
+      const a = tipAng + Math.PI * 0.5 - (Math.PI * k) / 5;
+      outline.push([tip[0] + Math.cos(a) * w1, tip[1] + Math.sin(a) * w1, tip[2]]);
+    }
+  }
+  for (let i = leftRail.length - 1; i >= 0; i--) {
+    outline.push(leftRail[i]!);
+  }
+  if (roundCap) {
+    const base = dense[0]!;
+    const nextBase = dense[Math.min(lastIdx, 1)]!;
+    const baseAng = Math.atan2(nextBase[1] - base[1], nextBase[0] - base[0]);
+    for (let k = 1; k <= 4; k++) {
+      const a = baseAng - Math.PI * 0.5 - (Math.PI * k) / 5;
+      outline.push([base[0] + Math.cos(a) * w0, base[1] + Math.sin(a) * w0, base[2]]);
+    }
+  }
+  return { spine, outline };
 }
 function ellipsoidPoints(
   g: Extract<AttachmentGeometry, { kind: "ellipsoid" }>,
@@ -1697,12 +1976,36 @@ function cylinderPoints(
     opacity: 1,
   };
 }
-/** All geometry projection, surface binding, sway and mesh ordering live here. */
+export interface RenderSceneOptions {
+  eyeRig?: EyeRigConfig;
+  replacesEyes?: boolean;
+  /** Optional per-side pre-resolved scenes when channels reference contextual eye.* signals. */
+  sideScenes?: Partial<Record<"left" | "right", AttachmentScene>>;
+}
+
+const EYE_ROLES = new Set<string>([
+  "always",
+  "open",
+  "pupil",
+  "closed",
+  "smile",
+  "heart",
+]);
+const VALID_FACE_MOODS = new Set<string>(FACE_MOODS);
+
+function smoothstep(e0: number, e1: number, x: number): number {
+  if (e0 === e1) return x >= e1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** All geometry projection, surface binding, sway, eye-rigging, scoped clipPath and mesh ordering live here. */
 export function renderAttachmentScene(
   scene: AttachmentScene,
   ctx: AttachmentContext,
   scale = 1,
   lift = 0,
+  options?: RenderSceneOptions,
 ): (Shape & { slot?: string })[] {
   if (
     scene.version !== 1 ||
@@ -1723,13 +2026,152 @@ export function renderAttachmentScene(
     };
   }
   const palette = ctx.palette ?? defaultPalette;
-  const ids = new Set<string>(),
-    out: (Shape & { slot?: string })[] = [];
-  for (const node of scene.nodes as AttachmentScene["nodes"]) {
-    if (!node.id || ids.has(node.id))
+  const face: Readonly<FaceTelemetry> = ctx.face ?? NEUTRAL_FACE_TELEMETRY;
+  const eyeMode = Boolean(options?.eyeRig || options?.replacesEyes);
+  const autoBlink = options?.eyeRig?.autoBlink ?? "squash";
+  const autoScale = options?.eyeRig?.autoScale ?? true;
+  const autoTilt = options?.eyeRig?.autoTilt ?? true;
+  const pupilRange = options?.eyeRig?.pupilRange ?? [0.045, 0.035];
+  const forceNoSurface = Boolean(options?.replacesEyes);
+
+  // Pre-scan scene for duplicate authored IDs, paired "both" nodes, clipTo targets, and semantic eye roles.
+  const authoredIds = new Set<string>();
+  const bothIds = new Set<string>();
+  const hasRole = { closed: false, smile: false, heart: false };
+  let sceneUsesClipTo = false;
+  for (const node of scene.nodes) {
+    if (!node.id || authoredIds.has(node.id))
       throw new Error("Duplicate attachment scene node");
-    ids.add(node.id);
-    if ("kind" in node && node.kind === "mesh") {
+    authoredIds.add(node.id);
+    if (!("kind" in node && node.kind === "mesh")) {
+      const n = node as AttachmentNode;
+      if (n.member === "both") bothIds.add(n.id);
+      if (n.clipTo) sceneUsesClipTo = true;
+      if (n.role === "closed") hasRole.closed = true;
+      if (n.role === "smile") hasRole.smile = true;
+      if (n.role === "heart") hasRole.heart = true;
+    }
+  }
+
+  // Expand "both" nodes into left/right render passes while preserving exact ordering.
+  type RenderEntry =
+    | { kind: "mesh"; mesh: AttachmentMesh }
+    | {
+        kind: "node";
+        node: AttachmentNode;
+        id: string;
+        member?: string;
+        side: "left" | "right" | "root";
+        flipX: boolean;
+        resolvedClipTo?: string;
+      };
+  const entries: RenderEntry[] = [];
+  const clipTargetIds = new Set<string>();
+  const sideScenes = options?.sideScenes;
+  for (let i = 0; i < scene.nodes.length; i++) {
+    const raw = scene.nodes[i]!;
+    if ("kind" in raw && raw.kind === "mesh") {
+      entries.push({ kind: "mesh", mesh: raw });
+      continue;
+    }
+    const baseNode = raw as AttachmentNode;
+    if (baseNode.member === "both") {
+      const leftNode = (sideScenes?.left?.nodes[i] as AttachmentNode | undefined) ?? baseNode;
+      const rightNode = (sideScenes?.right?.nodes[i] as AttachmentNode | undefined) ?? baseNode;
+      const clipL = baseNode.clipTo
+        ? bothIds.has(baseNode.clipTo)
+          ? `${baseNode.clipTo}-left`
+          : baseNode.clipTo
+        : undefined;
+      const clipR = baseNode.clipTo
+        ? bothIds.has(baseNode.clipTo)
+          ? `${baseNode.clipTo}-right`
+          : baseNode.clipTo
+        : undefined;
+      if (clipL) clipTargetIds.add(clipL);
+      if (clipR) clipTargetIds.add(clipR);
+      entries.push({
+        kind: "node",
+        node: leftNode,
+        id: `${baseNode.id}-left`,
+        member: "left",
+        side: "left",
+        flipX: false,
+        resolvedClipTo: clipL,
+      });
+      entries.push({
+        kind: "node",
+        node: rightNode,
+        id: `${baseNode.id}-right`,
+        member: "right",
+        side: "right",
+        flipX: baseNode.mirrorX !== false,
+        resolvedClipTo: clipR,
+      });
+    } else {
+      const side: "left" | "right" | "root" =
+        baseNode.member === "left"
+          ? "left"
+          : baseNode.member === "right"
+            ? "right"
+            : "root";
+      const resolvedNode =
+        side === "left"
+          ? ((sideScenes?.left?.nodes[i] as AttachmentNode | undefined) ?? baseNode)
+          : side === "right"
+            ? ((sideScenes?.right?.nodes[i] as AttachmentNode | undefined) ?? baseNode)
+            : baseNode;
+      const resolvedClip =
+        baseNode.clipTo && bothIds.has(baseNode.clipTo) && side !== "root"
+          ? `${baseNode.clipTo}-${side}`
+          : baseNode.clipTo;
+      if (resolvedClip) clipTargetIds.add(resolvedClip);
+      entries.push({
+        kind: "node",
+        node: resolvedNode,
+        id: baseNode.id,
+        member: baseNode.member,
+        side,
+        flipX: false,
+        resolvedClipTo: resolvedClip,
+      });
+    }
+  }
+
+  const clipRegistry = new Map<string, string>();
+  const curtainClipCache = new Map<string, string>();
+  const ensureBlinkCurtain = (
+    side: "left" | "right" | "root",
+    member: string | undefined,
+    openVal: number,
+    syVal: number,
+  ): string | undefined => {
+    if (!ctx.defineClipPath || openVal >= 0.995) return undefined;
+    const key = `blink-${side}`;
+    const existing = curtainClipCache.get(key);
+    if (existing) return existing;
+    const halfW = side === "root" ? 1.25 : 0.72;
+    const halfH = Math.max(0.008, 0.34 * Math.max(0.01, openVal) * syVal);
+    const corners: AttachmentPoint[] = [
+      [-halfW, -halfH, 0],
+      [halfW, -halfH, 0],
+      [halfW, halfH, 0],
+      [-halfW, halfH, 0],
+    ];
+    const pts = corners.map(([x, y, z]) =>
+      ctx.project([x * scale, y * scale, z * scale], member),
+    );
+    const cid = ctx.defineClipPath(key, [
+      { id: "curtain", kind: "path", attrs: { d: path(pts, true), fill: "#ffffff" } },
+    ]);
+    curtainClipCache.set(key, cid);
+    return cid;
+  };
+
+  const out: (Shape & { slot?: string })[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "mesh") {
+      const node = entry.mesh;
       const faces = node.faces
         .flatMap((f) => ("kind" in f ? attachmentSolidFaces(f) : [f]))
         .map((f, i) => {
@@ -1769,232 +2211,219 @@ export function renderAttachmentScene(
           },
         });
       }
-    } else {
-      const n = node as AttachmentNode;
-      if (
-        n.motion &&
-        ((n.motion.kind !== "sway" &&
-          n.motion.kind !== "bounce" &&
-          n.motion.kind !== "spring") ||
-          Object.values(n.motion).some(
-            (v) => typeof v === "number" && !Number.isFinite(v),
-          ) ||
-          (n.motion.kind === "bounce" &&
-            n.motion.squash !== undefined &&
-            Math.abs(n.motion.squash) > 0.45) ||
-          (n.motion.kind === "spring" &&
-            n.motion.squash !== undefined &&
-            Math.abs(n.motion.squash) > 1.5) ||
-          (n.motion.pivot !== undefined &&
-            (n.motion.pivot.length !== 2 ||
-              !n.motion.pivot.every(Number.isFinite))))
-      )
-        throw new Error("Invalid scene motion");
-      if (
-        (n.behindDepth !== undefined && !Number.isFinite(n.behindDepth)) ||
-        (n.slot !== undefined && (typeof n.slot !== "string" || !n.slot)) ||
-        (n.fadeDepth !== undefined &&
-          (n.fadeDepth.length !== 2 ||
-            !n.fadeDepth.every(Number.isFinite) ||
-            n.fadeDepth[0] === n.fadeDepth[1]))
-      )
-        throw new Error("Invalid attachment depth or slot options");
-      const strokeScale =
-        n.attrs["stroke-width"] !== undefined
-          ? unitScale(ctx, n.member) * scale
-          : 1;
-      const resolvedAttrs = resolveNodeAttrs(n.attrs, palette, strokeScale);
-      const memberDepth = n.member
-        ? ctx.project([0, 0, 0], n.member).depth
+      continue;
+    }
+
+    const n = entry.node;
+    const itemId = entry.id;
+    const member = entry.member;
+    const side = entry.side;
+    const isClipTarget = clipTargetIds.has(itemId);
+
+    // Evaluate mood filter & eye role visibility
+    const moodVisible = !n.moods?.length || n.moods.includes(face.mood);
+    if (!moodVisible && !isClipTarget) continue;
+
+    const sideOpen =
+      side === "left"
+        ? face.openLeft
+        : side === "right"
+          ? face.openRight
+          : (face.openLeft + face.openRight) * 0.5;
+    const sideSmile =
+      side === "left"
+        ? face.smileLeft
+        : side === "right"
+          ? face.smileRight
+          : (face.smileLeft + face.smileRight) * 0.5;
+    const sideHeart =
+      side === "left"
+        ? face.heartLeft
+        : side === "right"
+          ? face.heartRight
+          : (face.heartLeft + face.heartRight) * 0.5;
+    const sideTilt =
+      side === "left" ? face.tiltLeft : side === "right" ? face.tiltRight : 0;
+
+    let eyeRoleOpacity = 1;
+    if (eyeMode) {
+      const closedW = hasRole.closed ? smoothstep(0.32, 0.14, sideOpen) : 0;
+      const smileW = hasRole.smile
+        ? smoothstep(0.22, 0.62, sideSmile) * (1 - closedW)
+        : 0;
+      const heartW = hasRole.heart
+        ? smoothstep(0.25, 0.65, sideHeart) * (1 - closedW)
+        : 0;
+      const openW = Math.max(0, 1 - Math.max(closedW, smileW, heartW));
+      const roleAlpha =
+        n.role === "closed"
+          ? closedW
+          : n.role === "smile"
+            ? smileW
+            : n.role === "heart"
+              ? heartW
+              : n.role === "open" || n.role === "pupil"
+                ? openW
+                : 1;
+      eyeRoleOpacity = roleAlpha * face.alpha;
+      if (!moodVisible) eyeRoleOpacity = 0;
+      if (!isClipTarget && eyeRoleOpacity <= 0.008) continue;
+    } else if (!moodVisible) {
+      continue;
+    }
+
+    if (
+      n.motion &&
+      ((n.motion.kind !== "sway" &&
+        n.motion.kind !== "bounce" &&
+        n.motion.kind !== "spring") ||
+        Object.values(n.motion).some(
+          (v) => typeof v === "number" && !Number.isFinite(v),
+        ) ||
+        (n.motion.kind === "bounce" &&
+          n.motion.squash !== undefined &&
+          Math.abs(n.motion.squash) > 0.45) ||
+        (n.motion.kind === "spring" &&
+          n.motion.squash !== undefined &&
+          Math.abs(n.motion.squash) > 1.5) ||
+        (n.motion.pivot !== undefined &&
+          (n.motion.pivot.length !== 2 ||
+            !n.motion.pivot.every(Number.isFinite))))
+    )
+      throw new Error("Invalid scene motion");
+    if (
+      (n.behindDepth !== undefined && !Number.isFinite(n.behindDepth)) ||
+      (n.slot !== undefined && (typeof n.slot !== "string" || !n.slot)) ||
+      (n.fadeDepth !== undefined &&
+        (n.fadeDepth.length !== 2 ||
+          !n.fadeDepth.every(Number.isFinite) ||
+          n.fadeDepth[0] === n.fadeDepth[1]))
+    )
+      throw new Error("Invalid attachment depth or slot options");
+
+    const sxEye = eyeMode && autoScale ? Math.max(0.55, Math.min(1.65, face.scaleX)) : 1;
+    const syEye = eyeMode && autoScale ? Math.max(0.55, Math.min(1.65, face.scaleY)) : 1;
+    const strokeScale =
+      n.attrs["stroke-width"] !== undefined ||
+      n.attrs["stroke-dasharray"] !== undefined ||
+      n.attrs["stroke-dashoffset"] !== undefined
+        ? unitScale(ctx, member) * scale * Math.sqrt(sxEye * syEye)
+        : 1;
+    const resolvedAttrs = resolveNodeAttrs(n.attrs, palette, strokeScale);
+    const memberDepth = member ? ctx.project([0, 0, 0], member).depth : undefined;
+
+    const resolvedClipRef = entry.resolvedClipTo
+      ? clipRegistry.get(entry.resolvedClipTo)
+      : eyeMode &&
+          autoBlink === "clip" &&
+          !sceneUsesClipTo &&
+          n.role !== "closed" &&
+          n.role !== "smile" &&
+          n.role !== "heart"
+        ? ensureBlinkCurtain(side, member, sideOpen, syEye)
         : undefined;
-      const pushNode = (
-        points: readonly { x: number; y: number }[],
-        closed: boolean,
-        anchorDepth: number,
-        extraOpacity = 1,
-      ) => {
-        const d = memberDepth ?? anchorDepth;
-        const slot = resolveNodeSlot(n, d, ctx);
-        const fade = depthOpacity(d, n.fadeDepth) * extraOpacity;
-        const baseOpacity =
-          typeof resolvedAttrs.opacity === "number" ? resolvedAttrs.opacity : 1;
-        const attrs =
-          fade < 1 || resolvedAttrs.opacity !== undefined
-            ? {
-                d: path(points, closed),
-                ...resolvedAttrs,
-                opacity: Number((baseOpacity * fade).toFixed(4)),
-              }
-            : { d: path(points, closed), ...resolvedAttrs };
-        out.push({
-          id: n.id,
-          kind: "path",
-          attrs,
-          ...(slot ? { slot } : {}),
-        });
-      };
-      if (n.geometry.kind === "bridge") {
-        const g = n.geometry;
-        if (
-          g.from.point.length !== 3 ||
-          !g.from.point.every(Number.isFinite) ||
-          g.to.point.length !== 3 ||
-          !g.to.point.every(Number.isFinite) ||
-          (g.arch !== undefined && !Number.isFinite(g.arch)) ||
-          (g.depth !== undefined && !Number.isFinite(g.depth))
-        )
-          throw new Error("Invalid bridge geometry");
-        const a = ctx.project(
-            [
-              g.from.point[0] * scale,
-              g.from.point[1] * scale,
-              g.from.point[2] * scale,
-            ],
-            g.from.member,
-          ),
-          b = ctx.project(
-            [
-              g.to.point[0] * scale,
-              g.to.point[1] * scale,
-              g.to.point[2] * scale,
-            ],
-            g.to.member,
-          );
-        const arch = g.arch ?? 0,
-          depth = g.depth ?? 0;
-        let points: { x: number; y: number }[];
-        if (arch || depth) {
-          const o = ctx.project([0, 0, 0]),
-            d = ctx.project([0, 1, 0]),
-            f = ctx.project([0, 0, 1]);
-          const cx =
-              (a.x + b.x) / 2 +
-              (d.x - o.x) * arch * scale +
-              (f.x - o.x) * depth * scale,
-            cy =
-              (a.y + b.y) / 2 +
-              (d.y - o.y) * arch * scale +
-              (f.y - o.y) * depth * scale;
-          points = Array.from({ length: 13 }, (_, i) => {
-            const t = i / 12,
-              u = 1 - t;
-            return {
-              x: u * u * a.x + 2 * u * t * cx + t * t * b.x,
-              y: u * u * a.y + 2 * u * t * cy + t * t * b.y,
-            };
+    if (entry.resolvedClipTo && ctx.defineClipPath && !resolvedClipRef) continue;
+
+    const pushNode = (
+      points: readonly { x: number; y: number }[],
+      closed: boolean,
+      anchorDepth: number,
+      extraOpacity = 1,
+    ) => {
+      if (isClipTarget && closed && ctx.defineClipPath) {
+        const cid = ctx.defineClipPath(itemId, [
+          { id: "clip", kind: "path", attrs: { d: path(points, true), fill: "#ffffff" } },
+        ]);
+        clipRegistry.set(itemId, cid);
+      }
+      if (n.clipOnly || !moodVisible || eyeRoleOpacity <= 0.008) return;
+      const d = memberDepth ?? anchorDepth;
+      const slot = resolveNodeSlot(n, d, ctx);
+      const fade = depthOpacity(d, n.fadeDepth) * extraOpacity * eyeRoleOpacity;
+      const baseOpacity =
+        typeof resolvedAttrs.opacity === "number" ? resolvedAttrs.opacity : 1;
+      let paintFillId: string | undefined;
+      if (n.gradient && ctx.defineGradient && points.length > 0) {
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+        for (const p of points) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        const bw = Math.max(1e-3, maxX - minX);
+        const bh = Math.max(1e-3, maxY - minY);
+        const stops = n.gradient.stops.map((st) => ({
+          offset: st.offset,
+          color: resolveColor(st.color, palette),
+          ...(st.opacity !== undefined ? { opacity: st.opacity } : {}),
+        }));
+        if (n.gradient.kind === "radial") {
+          const cxN = n.gradient.center?.[0] ?? 0.5;
+          const cyN = n.gradient.center?.[1] ?? 0.42;
+          const radN = n.gradient.radius ?? 0.65;
+          paintFillId = ctx.defineGradient(itemId, {
+            kind: "radialGradient",
+            units: "userSpaceOnUse",
+            cx: minX + bw * cxN,
+            cy: minY + bh * cyN,
+            r: Math.max(bw, bh) * radN,
+            stops,
           });
-        } else points = [a, b];
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid bridge geometry");
-        pushNode(points, false, (a.depth + b.depth) / 2);
-        continue;
+        } else {
+          const rad = ((n.gradient.angle ?? 90) * Math.PI) / 180;
+          const dx = Math.cos(rad) * bw * 0.5;
+          const dy = Math.sin(rad) * bh * 0.5;
+          const mx = (minX + maxX) * 0.5;
+          const my = (minY + maxY) * 0.5;
+          paintFillId = ctx.defineGradient(itemId, {
+            kind: "linearGradient",
+            units: "userSpaceOnUse",
+            x1: mx - dx,
+            y1: my - dy,
+            x2: mx + dx,
+            y2: my + dy,
+            stops,
+          });
+        }
       }
-      if (n.geometry.kind === "ellipsoid") {
-        const { points, depth } = ellipsoidPoints(
-          n.geometry,
-          ctx,
-          scale,
-          n.member,
-          n.motion,
-        );
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid ellipsoid geometry");
-        pushNode(points, true, depth);
-        continue;
-      }
-      if (n.geometry.kind === "sphereHull") {
-        const { points, depth } = sphereHullPoints(
-          n.geometry,
-          ctx,
-          scale,
-          n.member,
-          n.motion,
-        );
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid sphereHull geometry");
-        pushNode(points, true, depth);
-        continue;
-      }
-      if (n.geometry.kind === "tube") {
-        const { points, depth } = tubePoints(
-          n.geometry,
-          ctx,
-          scale,
-          n.member,
-          n.motion,
-        );
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid tube geometry");
-        pushNode(points, true, depth);
-        continue;
-      }
-      if (n.geometry.kind === "sculpt") {
-        const { points, closed, depth, opacity } = sculptPoints(
-          n.geometry,
-          ctx,
-          scale,
-          n.member,
-          n.motion,
-        );
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid sculpt geometry");
-        pushNode(points, closed, depth, opacity);
-        continue;
-      }
-      if (n.geometry.kind === "cylinder") {
-        const { points, closed, opacity } = cylinderPoints(
-          n.geometry,
-          ctx,
-          scale,
-          n.member,
-        );
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid cylinder geometry");
-        const off = n.geometry.offset ?? [0, 0, 0];
-        const anchorDepth = ctx.project(
-          [off[0] * scale, off[1] * scale, off[2] * scale],
-          n.member,
-        ).depth;
-        pushNode(points, closed, anchorDepth, opacity);
-        continue;
-      }
-      if (n.geometry.kind === "ellipse" && n.geometry.arc !== undefined) {
-        if (
-          n.geometry.plane !== "xz" ||
-          (n.geometry.arc !== "front" && n.geometry.arc !== "back")
-        )
-          throw new Error("Ellipse arc requires plane: xz and front or back");
-        const points = xzEllipseArc(n.geometry, ctx, scale, n.member);
-        if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-          throw new Error("Invalid ellipse arc geometry");
-        const anchorDepth = ctx.project(
-          [
-            n.geometry.cx * scale,
-            n.geometry.cy * scale,
-            (n.geometry.z ?? 0) * scale,
-          ],
-          n.member,
-        ).depth;
-        pushNode(points, false, anchorDepth);
-        continue;
-      }
-      if (
-        (n.z !== undefined && !Number.isFinite(n.z)) ||
-        (n.curveZ !== undefined && !Number.isFinite(n.curveZ)) ||
-        (n.rotateY !== undefined && !Number.isFinite(n.rotateY))
-      )
-        throw new Error("Invalid attachment depth transform");
-      const { points: local, closed } = geometryPoints(n.geometry);
-      if (
-        local.length < (closed ? 3 : 2) ||
-        local.some((p) => p.length !== 3 || !p.every(Number.isFinite))
-      )
-        throw new Error("Invalid attachment geometry");
-      const projected = local
+      const attrs =
+        fade < 1 || resolvedAttrs.opacity !== undefined
+          ? {
+              d: path(points, closed),
+              ...resolvedAttrs,
+              opacity: Number((baseOpacity * fade).toFixed(4)),
+            }
+          : { d: path(points, closed), ...resolvedAttrs };
+      out.push({
+        id: itemId,
+        kind: "path",
+        attrs,
+        ...(paintFillId ? { paint: { fill: paintFillId } } : {}),
+        ...(slot ? { slot } : {}),
+        ...(resolvedClipRef ? { clipPath: resolvedClipRef } : {}),
+        ...(forceNoSurface ? { surface: "none" as const } : {}),
+      });
+    };
+
+    if (n.geometry.kind === "chain") {
+      const { outline } = solveBoneChainRibbon(
+        n.geometry,
+        ctx.time,
+        ctx.dynamics?.(member),
+        {
+          flipX: entry.flipX,
+          phaseOffset: member === "right" ? 1.15 : 0,
+        },
+      );
+      const projected = outline
         .map(([x, y, z]): AttachmentPoint => {
           const m = n.localTransform;
           let px = m ? m[4] + x * m[0] + y * m[2] : x;
-          const py = m ? m[5] + x * m[1] + y * m[3] : y;
+          let py = m ? m[5] + x * m[1] + y * m[3] : y;
           let pz = z;
           if (n.rotateY !== undefined) {
             const c = Math.cos(n.rotateY),
@@ -2005,31 +2434,280 @@ export function renderAttachmentScene(
           if (n.z !== undefined) pz += n.z;
           return [px, py, pz];
         })
-        .map((p) => animate(p, n.motion, ctx, n.member))
-        .map(([x, y, z]) =>
-          n.surface
-            ? ctx.surface([x * scale, y * scale], n.member)
-            : ctx.project([x * scale, y * scale, z * scale], n.member),
+        .map((p) => animate(p, n.motion, ctx, member))
+        .map(([x, y, z]) => ctx.project([x * scale, y * scale, z * scale], member));
+      if (projected.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+        throw new Error("Invalid chain attachment geometry");
+      }
+      const anchorDepth =
+        projected.reduce((acc, p) => acc + p.depth, 0) / Math.max(1, projected.length);
+      pushNode(projected, true, anchorDepth);
+      continue;
+    }
+
+    if (n.geometry.kind === "bridge") {
+      const g = n.geometry;
+      if (
+        g.from.point.length !== 3 ||
+        !g.from.point.every(Number.isFinite) ||
+        g.to.point.length !== 3 ||
+        !g.to.point.every(Number.isFinite) ||
+        (g.arch !== undefined && !Number.isFinite(g.arch)) ||
+        (g.depth !== undefined && !Number.isFinite(g.depth))
+      )
+        throw new Error("Invalid bridge geometry");
+      const a = ctx.project(
+          [
+            g.from.point[0] * scale,
+            g.from.point[1] * scale,
+            g.from.point[2] * scale,
+          ],
+          g.from.member,
+        ),
+        b = ctx.project(
+          [
+            g.to.point[0] * scale,
+            g.to.point[1] * scale,
+            g.to.point[2] * scale,
+          ],
+          g.to.member,
         );
-      if (projected.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-        throw new Error("Invalid attachment geometry");
+      const arch = g.arch ?? 0,
+        depth = g.depth ?? 0;
+      let points: { x: number; y: number }[];
+      if (arch || depth) {
+        const o = ctx.project([0, 0, 0]),
+          d = ctx.project([0, 1, 0]),
+          f = ctx.project([0, 0, 1]);
+        const cx =
+            (a.x + b.x) / 2 +
+            (d.x - o.x) * arch * scale +
+            (f.x - o.x) * depth * scale,
+          cy =
+            (a.y + b.y) / 2 +
+            (d.y - o.y) * arch * scale +
+            (f.y - o.y) * depth * scale;
+        points = Array.from({ length: 13 }, (_, i) => {
+          const t = i / 12,
+            u = 1 - t;
+          return {
+            x: u * u * a.x + 2 * u * t * cx + t * t * b.x,
+            y: u * u * a.y + 2 * u * t * cy + t * t * b.y,
+          };
+        });
+      } else points = [a, b];
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid bridge geometry");
+      pushNode(points, false, (a.depth + b.depth) / 2);
+      continue;
+    }
+    if (n.geometry.kind === "ellipsoid") {
+      const { points, depth } = ellipsoidPoints(
+        n.geometry,
+        ctx,
+        scale,
+        member,
+        n.motion,
+      );
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid ellipsoid geometry");
+      pushNode(points, true, depth);
+      continue;
+    }
+    if (n.geometry.kind === "sphereHull") {
+      const { points, depth } = sphereHullPoints(
+        n.geometry,
+        ctx,
+        scale,
+        member,
+        n.motion,
+      );
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid sphereHull geometry");
+      pushNode(points, true, depth);
+      continue;
+    }
+    if (n.geometry.kind === "tube") {
+      const { points, depth } = tubePoints(
+        n.geometry,
+        ctx,
+        scale,
+        member,
+        n.motion,
+      );
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid tube geometry");
+      pushNode(points, true, depth);
+      continue;
+    }
+    if (n.geometry.kind === "sculpt") {
+      const { points, closed, depth, opacity } = sculptPoints(
+        n.geometry,
+        ctx,
+        scale,
+        member,
+        n.motion,
+      );
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid sculpt geometry");
+      pushNode(points, closed, depth, opacity);
+      continue;
+    }
+    if (n.geometry.kind === "cylinder") {
+      const { points, closed, opacity } = cylinderPoints(
+        n.geometry,
+        ctx,
+        scale,
+        member,
+      );
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid cylinder geometry");
+      const off = n.geometry.offset ?? [0, 0, 0];
+      const anchorDepth = ctx.project(
+        [off[0] * scale, off[1] * scale, off[2] * scale],
+        member,
+      ).depth;
+      pushNode(points, closed, anchorDepth, opacity);
+      continue;
+    }
+    if (n.geometry.kind === "ellipse" && n.geometry.arc !== undefined) {
+      if (
+        n.geometry.plane !== "xz" ||
+        (n.geometry.arc !== "front" && n.geometry.arc !== "back")
+      )
+        throw new Error("Ellipse arc requires plane: xz and front or back");
+      const points = xzEllipseArc(n.geometry, ctx, scale, member);
+      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+        throw new Error("Invalid ellipse arc geometry");
       const anchorDepth = ctx.project(
         [
-          (n.localTransform ? n.localTransform[4] : 0) * scale,
-          (n.localTransform ? n.localTransform[5] : 0) * scale,
-          (n.z ?? 0) * scale,
+          n.geometry.cx * scale,
+          n.geometry.cy * scale,
+          (n.geometry.z ?? 0) * scale,
         ],
-        n.member,
+        member,
       ).depth;
-      pushNode(projected, closed, anchorDepth);
+      pushNode(points, false, anchorDepth);
+      continue;
     }
+    if (
+      (n.z !== undefined && !Number.isFinite(n.z)) ||
+      (n.curveZ !== undefined && !Number.isFinite(n.curveZ)) ||
+      (n.rotateY !== undefined && !Number.isFinite(n.rotateY))
+    )
+      throw new Error("Invalid attachment depth transform");
+    const { points: local, closed } = geometryPoints(n.geometry);
+    if (
+      local.length < (closed ? 3 : 2) ||
+      local.some((p) => p.length !== 3 || !p.every(Number.isFinite))
+    )
+      throw new Error("Invalid attachment geometry");
+
+    const applyBlinkSquash =
+      eyeMode &&
+      n.role !== "closed" &&
+      n.role !== "smile" &&
+      n.role !== "heart" &&
+      (autoBlink === "squash" ||
+        (autoBlink === "clip" && sceneUsesClipTo && !entry.resolvedClipTo));
+    const blinkFactor = applyBlinkSquash
+      ? Math.max(autoBlink === "clip" ? 0.03 : 0.05, Math.min(1.35, sideOpen))
+      : 1;
+    const tiltRad =
+      eyeMode && autoTilt && side !== "root" && Math.abs(sideTilt) > 0.001
+        ? sideTilt * 0.36
+        : 0;
+    const cosTilt = tiltRad ? Math.cos(tiltRad) : 1;
+    const sinTilt = tiltRad ? Math.sin(tiltRad) : 0;
+    const pupilScaleK =
+      eyeMode && n.role === "pupil" ? 1 + (face.pupilScale - 1) * 0.65 : 1;
+    const pupilDx = eyeMode && n.role === "pupil" ? face.lookX * pupilRange[0] : 0;
+    const pupilDy = eyeMode && n.role === "pupil" ? face.lookY * pupilRange[1] : 0;
+
+    const projected = local
+      .map(([x, y, z]): AttachmentPoint => {
+        const m = n.localTransform;
+        let px = m ? m[4] + x * m[0] + y * m[2] : x;
+        let py = m ? m[5] + x * m[1] + y * m[3] : y;
+        let pz = z;
+        if (entry.flipX) px = -px;
+        if (eyeMode) {
+          if (n.role === "pupil") {
+            px = px * pupilScaleK + pupilDx;
+            py = py * pupilScaleK + pupilDy;
+          }
+          if (autoScale) {
+            px *= sxEye;
+            py *= syEye;
+          }
+          if (tiltRad) {
+            const rx = px * cosTilt - py * sinTilt;
+            const ry = px * sinTilt + py * cosTilt;
+            px = rx;
+            py = ry;
+          }
+          if (applyBlinkSquash) {
+            py *= blinkFactor;
+          }
+        }
+        if (n.rotateY !== undefined) {
+          const c = Math.cos(n.rotateY),
+            s = Math.sin(n.rotateY);
+          [px, pz] = [px * c + pz * s, -px * s + pz * c];
+        }
+        if (n.curveZ !== undefined) pz += n.curveZ * px * px;
+        if (n.z !== undefined) pz += n.z;
+        return [px, py, pz];
+      })
+      .map((p) => animate(p, n.motion, ctx, member))
+      .map(([x, y, z]) =>
+        n.surface
+          ? ctx.surface([x * scale, y * scale], member)
+          : ctx.project([x * scale, y * scale, z * scale], member),
+      );
+    if (projected.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+      throw new Error("Invalid attachment geometry");
+    const anchorDepth = ctx.project(
+      [
+        (n.localTransform ? n.localTransform[4] : 0) * scale,
+        (n.localTransform ? n.localTransform[5] : 0) * scale,
+        (n.z ?? 0) * scale,
+      ],
+      member,
+    ).depth;
+    pushNode(projected, closed, anchorDepth);
   }
   return out;
 }
-function signalsFromContext(ctx: AttachmentContext): SceneRuntimeSignals {
+function signalsFromContext(
+  ctx: AttachmentContext,
+  side: "root" | "left" | "right" = "root",
+): SceneRuntimeSignals {
   const propEnergy = ctx.propState?.active ? ctx.propState.intensity : 0;
+  const f = ctx.face ?? NEUTRAL_FACE_TELEMETRY;
+  const open =
+    side === "left"
+      ? f.openLeft
+      : side === "right"
+        ? f.openRight
+        : (f.openLeft + f.openRight) * 0.5;
+  const smile =
+    side === "left"
+      ? f.smileLeft
+      : side === "right"
+        ? f.smileRight
+        : (f.smileLeft + f.smileRight) * 0.5;
+  const heart =
+    side === "left"
+      ? f.heartLeft
+      : side === "right"
+        ? f.heartRight
+        : (f.heartLeft + f.heartRight) * 0.5;
+  const tilt = side === "left" ? f.tiltLeft : side === "right" ? f.tiltRight : 0;
   return {
     propStateId: ctx.propState?.state ?? "idle",
+    eyeMood: f.mood,
+    ...(ctx.customSignals ? { custom: ctx.customSignals } : {}),
     values: {
       "prop.energy": propEnergy,
       "prop.phase": ctx.propState?.phase ?? 0,
@@ -2040,6 +2718,24 @@ function signalsFromContext(ctx: AttachmentContext): SceneRuntimeSignals {
       "input.privacy": ctx.input?.privacy ?? 0,
       "audio.level": ctx.audio?.level ?? 0,
       "audio.pulse": ctx.audio?.pulse ?? 0,
+      "eye.open": open,
+      "eye.openLeft": f.openLeft,
+      "eye.openRight": f.openRight,
+      "eye.smile": smile,
+      "eye.smileLeft": f.smileLeft,
+      "eye.smileRight": f.smileRight,
+      "eye.heart": heart,
+      "eye.heartLeft": f.heartLeft,
+      "eye.heartRight": f.heartRight,
+      "eye.tilt": tilt,
+      "eye.tiltLeft": f.tiltLeft,
+      "eye.tiltRight": f.tiltRight,
+      "eye.lookX": f.lookX,
+      "eye.lookY": f.lookY,
+      "eye.pupilScale": f.pupilScale,
+      "eye.scaleX": f.scaleX,
+      "eye.scaleY": f.scaleY,
+      "eye.alpha": f.alpha,
     },
   };
 }
@@ -2050,11 +2746,16 @@ export function defineAttachment(def: AttachmentDefinition): Attachment {
     throw new Error("Unknown scene scale parameter");
   if (def.liftParameter && !def.parameters?.[def.liftParameter])
     throw new Error("Unknown scene lift parameter");
+  const replacesEyes = def.replacesEyes ?? def.mount === "face.eyes";
+  const eyeRig = def.eyeRig ? structuredClone(def.eyeRig) : replacesEyes ? {} : undefined;
   return {
     id: def.id,
     mount: def.mount,
     slot: def.slot,
     parameters: def.parameters,
+    ...(def.defaultColor ? { defaultColor: def.defaultColor } : {}),
+    ...(replacesEyes ? { replacesEyes: true } : {}),
+    ...(eyeRig ? { eyeRig } : {}),
     ...(def.handGuide ? { handGuide: structuredClone(def.handGuide) } : {}),
     ...(def.states ? { states: structuredClone(def.states) } : {}),
     ...(def.hitArea ? { hitArea: structuredClone(def.hitArea) } : {}),
@@ -2064,19 +2765,70 @@ export function defineAttachment(def: AttachmentDefinition): Attachment {
         typeof def.scene === "function"
           ? def.scene({ time: ctx.time, parameters })
           : def.scene;
-      const scene = resolveSceneChannels(
-        authored,
-        ctx.time,
-        parameters,
-        signalsFromContext(ctx),
-      );
+      const hasChannels = Boolean(authored.channels?.length);
+      const scenePalette = ctx.palette ?? defaultPalette;
+      const scene = hasChannels
+        ? resolveSceneChannels(
+            authored,
+            ctx.time,
+            parameters,
+            signalsFromContext(ctx, "root"),
+            scenePalette,
+          )
+        : authored;
+      let sideScenes: RenderSceneOptions["sideScenes"];
+      if (hasChannels) {
+        let needsLeft = false;
+        let needsRight = false;
+        for (const n of authored.nodes) {
+          if ("kind" in n && n.kind === "mesh") continue;
+          const m = (n as AttachmentNode).member;
+          if (m === "both") {
+            needsLeft = true;
+            needsRight = true;
+          } else if (m === "left") needsLeft = true;
+          else if (m === "right") needsRight = true;
+        }
+        if (needsLeft || needsRight) {
+          sideScenes = {
+            ...(needsLeft
+              ? {
+                  left: resolveSceneChannels(
+                    authored,
+                    ctx.time,
+                    parameters,
+                    signalsFromContext(ctx, "left"),
+                    scenePalette,
+                  ),
+                }
+              : {}),
+            ...(needsRight
+              ? {
+                  right: resolveSceneChannels(
+                    authored,
+                    ctx.time,
+                    parameters,
+                    signalsFromContext(ctx, "right"),
+                    scenePalette,
+                  ),
+                }
+              : {}),
+          };
+        }
+      }
       const scale = def.scaleParameter
         ? (parameters[def.scaleParameter] ?? 1)
         : 1;
       const lift = def.liftParameter
         ? (parameters[def.liftParameter] ?? 0)
         : 0;
-      if (def.space !== "flat") return renderAttachmentScene(scene, ctx, scale, lift);
+      if (def.space !== "flat") {
+        return renderAttachmentScene(scene, ctx, scale, lift, {
+          ...(eyeRig ? { eyeRig } : {}),
+          ...(replacesEyes ? { replacesEyes: true } : {}),
+          ...(sideScenes ? { sideScenes } : {}),
+        });
+      }
       if (scene.version !== 1) throw new Error("Invalid attachment scene");
       const palette = ctx.palette ?? defaultPalette;
       return scene.nodes.map((node): Shape => {
@@ -2184,6 +2936,8 @@ const SEMANTIC_COLORS = new Set([
   "none",
   "ink",
   "paper",
+  "body",
+  "accent",
   "surface-light",
   "surface-cream",
   "surface-deep",
@@ -2432,9 +3186,54 @@ function assertSafeAttachmentColor(v: unknown, label: string) {
   }
 }
 
+function validateEyeRigData(value: unknown): EyeRigConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid eyeRig");
+  }
+  const e = value as Record<string, unknown>;
+  for (const k of Object.keys(e)) {
+    if (!["autoBlink", "autoScale", "autoTilt", "pupilRange"].includes(k)) {
+      throw new Error(`Unknown eyeRig field: ${k}`);
+    }
+  }
+  const out: EyeRigConfig = {};
+  if (e.autoBlink !== undefined) {
+    if (e.autoBlink !== "squash" && e.autoBlink !== "clip" && e.autoBlink !== "none") {
+      throw new Error(`Invalid eyeRig.autoBlink: ${String(e.autoBlink)}`);
+    }
+    out.autoBlink = e.autoBlink;
+  }
+  if (e.autoScale !== undefined) {
+    if (typeof e.autoScale !== "boolean") throw new Error("Invalid eyeRig.autoScale");
+    out.autoScale = e.autoScale;
+  }
+  if (e.autoTilt !== undefined) {
+    if (typeof e.autoTilt !== "boolean") throw new Error("Invalid eyeRig.autoTilt");
+    out.autoTilt = e.autoTilt;
+  }
+  if (e.pupilRange !== undefined) {
+    if (
+      !Array.isArray(e.pupilRange) ||
+      e.pupilRange.length !== 2 ||
+      typeof e.pupilRange[0] !== "number" ||
+      typeof e.pupilRange[1] !== "number" ||
+      !Number.isFinite(e.pupilRange[0]) ||
+      !Number.isFinite(e.pupilRange[1]) ||
+      e.pupilRange[0] < 0 ||
+      e.pupilRange[0] > 0.25 ||
+      e.pupilRange[1] < 0 ||
+      e.pupilRange[1] > 0.25
+    ) {
+      throw new Error("Invalid eyeRig.pupilRange");
+    }
+    out.pupilRange = [e.pupilRange[0], e.pupilRange[1]];
+  }
+  return out;
+}
+
 /**
- * Strictly validate a pure-JSON DeclarativeAttachmentData object (accessory or interactive prop).
- * Rejects functions, unsafe keys, unbounded coordinates, invalid colors, and malformed scene channels.
+ * Strictly validate a pure-JSON DeclarativeAttachmentData object (accessory, custom eye, or interactive prop).
+ * Rejects functions, unsafe keys, unbounded coordinates, invalid colors, invalid clipTo refs, and malformed scene channels.
  */
 export function validateDeclarativeAttachment(value: unknown): DeclarativeAttachmentData {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -2451,6 +3250,9 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
     "scaleParameter",
     "liftParameter",
     "space",
+    "defaultColor",
+    "replacesEyes",
+    "eyeRig",
     "handGuide",
     "states",
     "hitArea",
@@ -2474,6 +3276,13 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
   }
   if (d.space !== undefined && d.space !== "projected" && d.space !== "flat") {
     throw new Error("Invalid attachment space");
+  }
+  if (d.defaultColor !== undefined) {
+    assertSafeAttachmentColor(d.defaultColor, "defaultColor");
+    if (d.defaultColor === "none") throw new Error("Invalid defaultColor: none");
+  }
+  if (d.replacesEyes !== undefined && typeof d.replacesEyes !== "boolean") {
+    throw new Error("Invalid replacesEyes");
   }
 
   let parameters: DeclarativeAttachmentData["parameters"];
@@ -2513,8 +3322,8 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
     throw new Error("Invalid attachment scene");
   }
   const scene = d.scene as AttachmentScene & Record<string, unknown>;
-  if (scene.version !== 1 || !Array.isArray(scene.nodes) || scene.nodes.length === 0 || scene.nodes.length > 48) {
-    throw new Error("Declarative attachment scene requires version: 1 and 1–48 nodes");
+  if (scene.version !== 1 || !Array.isArray(scene.nodes) || scene.nodes.length === 0 || scene.nodes.length > 64) {
+    throw new Error("Declarative attachment scene requires version: 1 and 1–64 nodes");
   }
   for (const k of Object.keys(scene)) {
     if (!["version", "nodes", "variables", "channels"].includes(k)) {
@@ -2522,6 +3331,7 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
     }
   }
   const nodeIds = new Set<string>();
+  const clipCapableIds = new Set<string>();
   for (const node of scene.nodes) {
     if (!node || typeof node !== "object" || Array.isArray(node)) {
       throw new Error("Invalid scene node");
@@ -2541,6 +3351,101 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
       if (n.attrs["stroke-width"] !== undefined) {
         assertFiniteNum(n.attrs["stroke-width"], 0, 1.2, `nodes.${n.id}.attrs.stroke-width`);
       }
+      if (
+        n.attrs["fill-rule"] !== undefined &&
+        n.attrs["fill-rule"] !== "nonzero" &&
+        n.attrs["fill-rule"] !== "evenodd"
+      ) {
+        throw new Error(`Invalid fill-rule on node ${n.id}`);
+      }
+      if (n.attrs["stroke-dasharray"] !== undefined) {
+        const rawDash = n.attrs["stroke-dasharray"];
+        const validDash =
+          typeof rawDash === "string"
+            ? DASHARRAY_RE.test(rawDash)
+            : Array.isArray(rawDash) &&
+              rawDash.length > 0 &&
+              rawDash.length <= 12 &&
+              rawDash.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0);
+        if (!validDash) {
+          throw new Error(`Invalid stroke-dasharray on node ${n.id}`);
+        }
+      }
+      if (n.attrs["stroke-dashoffset"] !== undefined) {
+        assertFiniteNum(n.attrs["stroke-dashoffset"], -100, 100, `nodes.${n.id}.attrs.stroke-dashoffset`);
+      }
+      if (n.gradient !== undefined) {
+        const ng = n.gradient as AttachmentNodeGradient & Record<string, unknown>;
+        if (!ng || typeof ng !== "object" || Array.isArray(ng)) {
+          throw new Error(`Invalid gradient on node ${n.id}`);
+        }
+        if (ng.kind !== "linear" && ng.kind !== "radial") {
+          throw new Error(`Invalid gradient kind on node ${n.id}`);
+        }
+        if (!Array.isArray(ng.stops) || ng.stops.length < 2 || ng.stops.length > 4) {
+          throw new Error(`Node gradient requires 2–4 stops on ${n.id}`);
+        }
+        for (let si = 0; si < ng.stops.length; si++) {
+          const st = ng.stops[si]!;
+          if (!st || typeof st !== "object") {
+            throw new Error(`Invalid gradient stop ${si} on ${n.id}`);
+          }
+          assertFiniteNum(st.offset, 0, 1, `nodes.${n.id}.gradient.stops[${si}].offset`);
+          assertSafeAttachmentColor(st.color, `nodes.${n.id}.gradient.stops[${si}].color`);
+          if (st.opacity !== undefined) {
+            assertFiniteNum(st.opacity, 0, 1, `nodes.${n.id}.gradient.stops[${si}].opacity`);
+          }
+        }
+        if (ng.angle !== undefined) {
+          assertFiniteNum(ng.angle, -360, 360, `nodes.${n.id}.gradient.angle`);
+        }
+        if (ng.radius !== undefined) {
+          assertFiniteNum(ng.radius, 0.1, 2.5, `nodes.${n.id}.gradient.radius`);
+        }
+        if (ng.center !== undefined) {
+          if (
+            !Array.isArray(ng.center) ||
+            ng.center.length !== 2 ||
+            !ng.center.every((c) => typeof c === "number" && Number.isFinite(c) && c >= -1 && c <= 2)
+          ) {
+            throw new Error(`Invalid gradient center on node ${n.id}`);
+          }
+        }
+      }
+      if (n.mirrorX !== undefined && typeof n.mirrorX !== "boolean") {
+        throw new Error(`Invalid mirrorX on node ${n.id}`);
+      }
+      if (n.clipOnly !== undefined && typeof n.clipOnly !== "boolean") {
+        throw new Error(`Invalid clipOnly on node ${n.id}`);
+      }
+      if (n.role !== undefined && (typeof n.role !== "string" || !EYE_ROLES.has(n.role))) {
+        throw new Error(`Invalid role on node ${n.id}: ${String(n.role)}`);
+      }
+      if (n.moods !== undefined) {
+        if (
+          !Array.isArray(n.moods) ||
+          n.moods.length === 0 ||
+          n.moods.length > FACE_MOODS.length ||
+          n.moods.some((m) => typeof m !== "string" || !VALID_FACE_MOODS.has(m))
+        ) {
+          throw new Error(`Invalid moods on node ${n.id}`);
+        }
+      }
+      if (n.clipTo !== undefined) {
+        if (typeof n.clipTo !== "string" || !clipCapableIds.has(n.clipTo)) {
+          throw new Error(`Invalid clipTo reference on node ${n.id}: ${String(n.clipTo)} (must reference an earlier closed node)`);
+        }
+      }
+      const g = n.geometry;
+      const isClosedClipCandidate =
+        g &&
+        typeof g === "object" &&
+        g.kind !== "bridge" &&
+        !(g.kind === "polyline" && !g.closed) &&
+        !(g.kind === "ellipse" && g.arc !== undefined);
+      if (isClosedClipCandidate) {
+        clipCapableIds.add(n.id);
+      }
     }
   }
   validateSceneChannels(scene);
@@ -2555,6 +3460,9 @@ export function validateDeclarativeAttachment(value: unknown): DeclarativeAttach
     ...(d.scaleParameter !== undefined ? { scaleParameter: d.scaleParameter as string } : {}),
     ...(d.liftParameter !== undefined ? { liftParameter: d.liftParameter as string } : {}),
     ...(d.space !== undefined ? { space: d.space as "projected" | "flat" } : {}),
+    ...(d.defaultColor !== undefined ? { defaultColor: d.defaultColor as string } : {}),
+    ...(d.replacesEyes !== undefined ? { replacesEyes: d.replacesEyes as boolean } : {}),
+    ...(d.eyeRig !== undefined ? { eyeRig: validateEyeRigData(d.eyeRig) } : {}),
     ...(d.handGuide !== undefined ? { handGuide: validateHandGuideData(d.handGuide) } : {}),
     ...(d.states !== undefined ? { states: validatePropStatesData(d.states) } : {}),
     ...(d.hitArea !== undefined ? { hitArea: validateHitAreaData(d.hitArea) } : {}),
@@ -2596,15 +3504,27 @@ export function defineDeclarativeAttachment(value: unknown): Attachment {
   const defaults = Object.fromEntries(
     Object.entries(data.parameters ?? {}).map(([k, r]) => [k, r.default]),
   );
-  const dryCtx = createMountContext(mockFrame, 0.25, undefined, undefined, undefined, undefined, undefined, {
-    state: data.states?.[0]?.id ?? "idle",
-    blend: 1,
-    intensity: data.states?.[0] ? (data.states[0].defaultIntensity ?? 1) : 0,
-    tempo: data.states?.[0]?.defaultTempo ?? 1,
-    phase: 0.5,
-    elapsed: 0.25,
-    active: Boolean(data.states?.length),
-  });
+  const dryCtx = createMountContext(
+    mockFrame,
+    0.25,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      state: data.states?.[0]?.id ?? "idle",
+      blend: 1,
+      intensity: data.states?.[0] ? (data.states[0].defaultIntensity ?? 1) : 0,
+      tempo: data.states?.[0]?.defaultTempo ?? 1,
+      phase: 0.5,
+      elapsed: 0.25,
+      active: Boolean(data.states?.length),
+    },
+    NEUTRAL_FACE_TELEMETRY,
+    (cid) => `dry-clip-${cid}`,
+    (gid) => `dry-grad-${gid}`,
+  );
   const shapes = att.sample(dryCtx, defaults);
   if (!Array.isArray(shapes) || shapes.length === 0) {
     throw new Error(`Declarative attachment produced no shapes: ${data.id}`);

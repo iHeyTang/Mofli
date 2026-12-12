@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownToLine, FileJson, Code2, Sparkles, Copy } from "lucide-react";
 import { projectMode, projectKey } from "./catalog.js";
 import { useModel, Action } from "./components.js";
-import { AiImportDialog } from "./create-pet.js";
+import { AiImportDialog, AiPatchDialog } from "./create-pet.js";
 import { download, exportFrameSvg } from "./files.js";
 export function ProjectPage() {
   const m = useModel();
@@ -103,6 +103,19 @@ export function ProjectPage() {
               triggerClassName="ai-import-inline-btn"
               onLoaded={() => void navigate({ to: "/" })}
             />
+            <AiPatchDialog
+              triggerId="project-ai-patch"
+              triggerLabel="AI 增量微调 Patch"
+              triggerClassName="ai-import-inline-btn"
+              onApplied={() => void navigate({ to: "/" })}
+            />
+            <Action
+              id="copy-ai-patch-prompt"
+              onPress={() => void m.copyAiPatchPrompt()}
+            >
+              <Copy size={15} />
+              复制增量微调提示词
+            </Action>
           </div>
         </section>
       </div>
@@ -150,6 +163,18 @@ export function ProjectPage() {
             onPress={() => void m.exportGif()}
           >
             {m.exportingGif ? "正在生成 GIF…" : "导出透明 GIF"}
+          </Action>
+          <Action
+            id="export-sprite-sheet"
+            onPress={() => void m.exportSpriteSheet(false)}
+          >
+            导出 Canvas2D 精灵表
+          </Action>
+          <Action
+            id="export-sprite-atlas"
+            onPress={() => void m.exportSpriteSheet(true)}
+          >
+            导出图集 Atlas JSON
           </Action>
           <Action
             id="export"

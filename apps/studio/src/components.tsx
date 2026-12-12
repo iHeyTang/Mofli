@@ -22,7 +22,11 @@ import {
   type RigPose,
   type SemanticIntent,
 } from "@mofli/core";
-import { createSvgRenderer } from "@mofli/core/browser";
+import {
+  createCanvasFrameRenderer,
+  createSvgRenderer,
+  type FrameRenderer,
+} from "@mofli/core/browser";
 import { model } from "./model.js";
 export function useModel() {
   useSyncExternalStore(model.subscribe, model.snapshot);
@@ -109,7 +113,8 @@ export function Thumbnail({
     if (cue) engine.emitCue({ ...cue, duration: 1.0 }, 0);
     if (attachments?.length) engine.setHandGuide(resolveHandGuide(attachments));
     const frame = engine.sample(time, !intent && !cue);
-    const isSurfaceDecal = attachment?.slot === "body.surface";
+    const isSurfaceDecal =
+      attachment?.slot === "body.surface" || attachment?.mount === "face.eyes";
     // Catalog thumbnails use a clean upright head basis so every icon sits level regardless of skin tilt.
     if (accessoryOnly && !isSurfaceDecal && attachment && frame.mounts?.[attachment.mount]) {
       const neutral = headMounts({
@@ -123,7 +128,7 @@ export function Thumbnail({
       });
       if (neutral[attachment.mount])
         frame.mounts = { ...frame.mounts, [attachment.mount]: neutral[attachment.mount]! };
-      if (attachment.mount !== "head.eyes") {
+      if (attachment.mount !== "head.eyes" && attachment.mount !== "face.eyes") {
         const members = frame.mounts?.[attachment.mount]?.members;
         if (members) {
           const values = Object.values(members),
@@ -266,12 +271,15 @@ export function PetStage() {
   const host = useRef<HTMLDivElement>(null);
   const m = useModel();
   useEffect(() => {
-    const renderer = createSvgRenderer(host.current!);
-    const svg = renderer.svg;
+    const renderer: FrameRenderer =
+      m.renderMode === "canvas"
+        ? createCanvasFrameRenderer(host.current!, { debug: model.debug })
+        : createSvgRenderer(host.current!, { debug: model.debug });
+    const renderEl = renderer.element;
     const surface = stage.current!;
-    svg.setAttribute("role", "button");
-    svg.setAttribute("tabindex", "0");
-    svg.setAttribute("aria-label", "互动宠物，点击或按 Enter 打招呼");
+    renderEl.setAttribute("role", "button");
+    renderEl.setAttribute("tabindex", "0");
+    renderEl.setAttribute("aria-label", "互动宠物，点击或按 Enter 打招呼");
     let raf = 0,
       last = 0,
       lastEngine = model.engine,
@@ -298,7 +306,7 @@ export function PetStage() {
         springs.reset();
         lastDynamics = {};
       }
-      renderer.setDebug(model.debug);
+      renderer.setDebug?.(model.debug);
       const base = model.baseFrame();
       const reduced = media.matches;
       if (dt > 0 || reduced) {
@@ -408,7 +416,7 @@ export function PetStage() {
       (e) => {
         if (e.button !== 0 || pointer) return;
         e.preventDefault();
-        svg.focus({ preventScroll: true });
+        (renderEl as HTMLElement | SVGElement).focus({ preventScroll: true });
         pointer = {
           id: e.pointerId,
           x: e.clientX,
@@ -508,11 +516,12 @@ export function PetStage() {
       },
       { signal },
     );
-    svg.addEventListener(
+    renderEl.addEventListener(
       "keydown",
-      (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
+      (e: Event) => {
+        const ke = e as KeyboardEvent;
+        if (ke.key === "Enter" || ke.key === " ") {
+          ke.preventDefault();
           model.engine.handle(
             {
               type: "tap",
@@ -531,7 +540,7 @@ export function PetStage() {
       cancelAnimationFrame(raf);
       renderer.destroy();
     };
-  }, []);
+  }, [m.renderMode]);
   return (
     <div
       ref={stage}

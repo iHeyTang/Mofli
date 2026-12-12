@@ -2,7 +2,7 @@ import { AccessoryCard } from "./accessory-card.js";
 import { CreatePet } from "./create-pet.js";
 import { Fragment, useState, useEffect, useRef } from "react";
 import { Chip, Tabs, Select, Label, ListBox } from "@heroui/react";
-import type { CueKind } from "@mofli/core";
+import type { CueKind, SurfaceGradient } from "@mofli/core";
 import {
   RotateCcw,
   Play,
@@ -25,6 +25,7 @@ import {
   Radio,
   Keyboard,
   EyeOff,
+  Layers,
 } from "lucide-react";
 import {
   catalog,
@@ -39,6 +40,8 @@ import {
   propStateLabel,
 } from "./catalog.js";
 import { exportFrameSvg } from "./files.js";
+import { buildColorWheelGradient } from "./color-wheel.js";
+import { GradientWheelEditor } from "./gradient-wheel.js";
 import {
   useModel,
   Action,
@@ -57,6 +60,7 @@ const ACCESSORY_COLOR_SWATCHES: readonly { name: string; hex: string }[] = [
 ];
 const mountNames: Record<string, string> = {
   "body.pattern": "身体花纹",
+  "face.eyes": "自定义眼型",
   "head.crown": "头顶中央",
   "head.sides": "耳饰",
   "head.eyes": "眼部",
@@ -550,6 +554,100 @@ function Library({ mode }: { mode?: "skins" | "parts" } = {}) {
     </>
   );
 }
+const BODY_GRADIENT_PRESETS: ReadonlyArray<{
+  id: string;
+  name: string;
+  gradient: SurfaceGradient;
+}> = [
+  {
+    id: "sunset",
+    name: "日落珊瑚",
+    gradient: {
+      kind: "linear",
+      angle: 72,
+      stops: [
+        { offset: 0, color: "#f6aa6e" },
+        { offset: 0.5, color: "#ea766e" },
+        { offset: 1, color: "#c25684" },
+      ],
+    },
+  },
+  {
+    id: "matcha-cream",
+    name: "春芽抹茶",
+    gradient: {
+      kind: "linear",
+      angle: 76,
+      stops: [
+        { offset: 0, color: "#c2d48a" },
+        { offset: 0.5, color: "#80b87d" },
+        { offset: 1, color: "#45927a" },
+      ],
+    },
+  },
+  {
+    id: "starry",
+    name: "星夜靛紫",
+    gradient: {
+      kind: "linear",
+      angle: 70,
+      stops: [
+        { offset: 0, color: "#689ee2" },
+        { offset: 0.5, color: "#6c72cc" },
+        { offset: 1, color: "#6e4b9c" },
+      ],
+    },
+  },
+  {
+    id: "toast-crust",
+    name: "焦糖蜂蜜",
+    gradient: {
+      kind: "radial",
+      center: { x: -0.1, y: -0.14 },
+      radius: 1.15,
+      stops: [
+        { offset: 0, color: "#edd086" },
+        { offset: 0.55, color: "#dda055" },
+        { offset: 1, color: "#b76e3e" },
+      ],
+    },
+  },
+  {
+    id: "sea-mint",
+    name: "海盐晴蓝",
+    gradient: {
+      kind: "linear",
+      angle: 74,
+      stops: [
+        { offset: 0, color: "#7cd7ca" },
+        { offset: 0.5, color: "#4ab6ce" },
+        { offset: 1, color: "#4289c9" },
+      ],
+    },
+  },
+  {
+    id: "peach-glow",
+    name: "樱桃奶桃",
+    gradient: {
+      kind: "radial",
+      center: { x: -0.1, y: -0.16 },
+      radius: 1.15,
+      stops: [
+        { offset: 0, color: "#f8bca6" },
+        { offset: 0.55, color: "#ec9294" },
+        { offset: 1, color: "#cc6c8e" },
+      ],
+    },
+  },
+];
+
+function gradientPreviewCss(g: SurfaceGradient): string {
+  const stops = g.stops.map((s) => `${s.color} ${Math.round(s.offset * 100)}%`).join(", ");
+  return g.kind === "radial"
+    ? `radial-gradient(circle at 50% 42%, ${stops})`
+    : `linear-gradient(${(g.angle ?? 90) + 90}deg, ${stops})`;
+}
+
 const BODY_COLOR_SWATCHES: readonly { name: string; hex: string }[] = [
   { name: "经典黑", hex: "#20231f" },
   { name: "雾蓝灰", hex: "#6e7b8a" },
@@ -649,38 +747,101 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
                   )[key] ?? key}
                 </span>
                 <span className="color-value">
-                  {value.toUpperCase()}
+                  {key === "body" && m.skin.surface?.gradient
+                    ? "多色渐变"
+                    : value.toUpperCase()}
                   <input
                     id={key === "body" ? "ink" : key}
                     type="color"
+                    title={key === "body" ? "点击自选纯色" : undefined}
                     value={value}
                     onChange={(e) => m.color(key, e.target.value)}
                   />
                 </span>
               </label>
               {key === "body" && (
-                <div
-                  className="body-color-swatches"
-                  role="group"
-                  aria-label="身体推荐配色"
-                >
-                  {BODY_COLOR_SWATCHES.map((swatch) => {
-                    const active =
-                      value.toLowerCase() === swatch.hex.toLowerCase();
-                    return (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        className="color-swatch"
-                        data-color={swatch.hex}
-                        style={{ backgroundColor: swatch.hex }}
-                        title={`${swatch.name} ${swatch.hex.toUpperCase()}`}
-                        aria-label={`身体颜色：${swatch.name}`}
-                        aria-pressed={active}
-                        onClick={() => m.color("body", swatch.hex)}
-                      />
-                    );
-                  })}
+                <div className="body-fill-picker">
+                  <div
+                    className="body-color-swatches"
+                    role="group"
+                    aria-label="身体推荐配色"
+                  >
+                    {BODY_COLOR_SWATCHES.map((swatch) => {
+                      const active =
+                        !m.skin.surface?.gradient &&
+                        value.toLowerCase() === swatch.hex.toLowerCase();
+                      return (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          className="color-swatch"
+                          data-color={swatch.hex}
+                          style={{ backgroundColor: swatch.hex }}
+                          title={`${swatch.name} ${swatch.hex.toUpperCase()}`}
+                          aria-label={`身体颜色：${swatch.name}`}
+                          aria-pressed={active}
+                          onClick={() => m.color("body", swatch.hex)}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div
+                    className="body-color-swatches body-gradient-swatches"
+                    role="group"
+                    aria-label="身体渐变配色"
+                  >
+                    {BODY_GRADIENT_PRESETS.map((preset) => {
+                      const cur = m.skin.surface?.gradient;
+                      const active =
+                        Boolean(cur) &&
+                        cur!.kind === preset.gradient.kind &&
+                        cur!.stops.length === preset.gradient.stops.length &&
+                        cur!.stops.every(
+                          (s, i) =>
+                            s.color.toLowerCase() ===
+                            preset.gradient.stops[i]!.color.toLowerCase(),
+                        );
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className="color-swatch gradient-swatch"
+                          data-gradient={preset.id}
+                          style={{
+                            backgroundImage: gradientPreviewCss(preset.gradient),
+                          }}
+                          title={`身体渐变：${preset.name}`}
+                          aria-label={`身体渐变：${preset.name}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            m.setSurfaceGradient(
+                              active ? null : structuredClone(preset.gradient),
+                            )
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                  {!m.skin.surface?.gradient ? (
+                    <button
+                      type="button"
+                      className="gradient-custom-trigger"
+                      data-gradient="custom"
+                      onClick={() =>
+                        m.setSurfaceGradient(
+                          buildColorWheelGradient(value, 3, "linear", 72),
+                        )
+                      }
+                    >
+                      <Plus size={12} />
+                      色环自定义渐变
+                    </button>
+                  ) : (
+                    <GradientWheelEditor
+                      gradient={m.skin.surface.gradient}
+                      onChange={(next) => m.setSurfaceGradient(next, true)}
+                    />
+                  )}
                 </div>
               )}
             </Fragment>
@@ -718,6 +879,64 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </div>
           </div>
         )}
+        <div className="inspector-control-group surface-tune-group">
+          <div className="surface-tune-head">
+            <span className="inspector-field-label">材质微调</span>
+            {m.skin.surface?.params && (
+              <button
+                type="button"
+                className="surface-tune-reset"
+                onClick={() => m.resetSurfaceParams()}
+              >
+                重置
+              </button>
+            )}
+          </div>
+          {(m.skin.variants?.material ?? "matte") !== "matte" && (
+            <>
+              <Range
+                label="质感细节"
+                value={m.skin.surface?.params?.detail ?? 1}
+                min={0}
+                max={2}
+                onChange={(v) => m.setSurfaceParam("detail", Math.round(v * 20) / 20)}
+              />
+              {((m.skin.variants?.material ?? "matte") === "fluffy" ||
+                (m.skin.variants?.material ?? "matte") === "felt") && (
+                <Range
+                  label="绒毛蓬松"
+                  value={m.skin.surface?.params?.fluff ?? 1}
+                  min={0}
+                  max={2}
+                  onChange={(v) => m.setSurfaceParam("fluff", Math.round(v * 20) / 20)}
+                />
+              )}
+              <Range
+                label="光泽高光"
+                value={m.skin.surface?.params?.sheen ?? 1}
+                min={0}
+                max={2}
+                onChange={(v) => m.setSurfaceParam("sheen", Math.round(v * 20) / 20)}
+              />
+              <Range
+                label="立体阴影"
+                value={m.skin.surface?.params?.shading ?? 1}
+                min={0}
+                max={2}
+                onChange={(v) => m.setSurfaceParam("shading", Math.round(v * 20) / 20)}
+              />
+            </>
+          )}
+          <Range
+            label="轮廓描边"
+            value={m.skin.surface?.params?.outlineWidth ?? 0}
+            min={0}
+            max={5}
+            onChange={(v) =>
+              m.setSurfaceParam("outlineWidth", v <= 0.05 ? 0 : Math.round(v * 10) / 10)
+            }
+          />
+        </div>
         <Action onPress={() => m.resetSkinDefaults()}>
           <RotateCcw size={13} />
           恢复皮肤默认
@@ -881,28 +1100,75 @@ function Inspector({ mobile = false }: { mobile?: boolean } = {}) {
             </div>
           </div>
         )}
-        {m.entry.rig.variants?.eyes && (
-          <div className="inspector-control-group">
-            <span className="inspector-field-label">眼睛样式</span>
-            <div className="segmented" role="group" aria-label="眼睛样式">
-              {(
-                [
-                  ["solid", "实心眼"],
-                  ["socket", "眼眶瞳孔"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={(m.skin.variants?.eyes ?? "solid") === value}
-                  onClick={() => m.setVariant("eyes", value)}
+        {m.entry.rig.variants?.eyes && (() => {
+          const customEyeParts = parts.filter(
+            (p) => p.attachment.mount === "face.eyes",
+          );
+          const customEyeIds = new Set(customEyeParts.map((p) => p.attachment.id));
+          const wornEye = m.attachments.find((a) => customEyeIds.has(a.type));
+          const activeEyeVariant = wornEye
+            ? null
+            : (m.skin.variants?.eyes ?? "solid");
+          return (
+            <div className="inspector-control-group">
+              <span className="inspector-field-label">眼睛样式</span>
+              <div
+                className="segmented segmented-compact"
+                role="group"
+                aria-label="眼睛样式"
+                style={customEyeParts.length > 0 ? { marginBottom: "6px" } : undefined}
+              >
+                {(
+                  [
+                    ["solid", "实心眼"],
+                    ["socket", "眼眶瞳孔"],
+                    ["none", "素脸"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={activeEyeVariant === value}
+                    onClick={() => {
+                      if (wornEye) m.wear(wornEye.type, false);
+                      m.setVariant("eyes", value);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {customEyeParts.length > 0 && (
+                <div
+                  className="segmented segmented-compact"
+                  role="group"
+                  aria-label="自定义眼型"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: "4px",
+                  }}
                 >
-                  {label}
-                </button>
-              ))}
+                  {customEyeParts.map((part) => {
+                    const active = wornEye?.type === part.attachment.id;
+                    return (
+                      <button
+                        type="button"
+                        key={part.attachment.id}
+                        data-custom-eye={part.attachment.id}
+                        aria-pressed={active}
+                        style={{ fontSize: "11px" }}
+                        onClick={() => m.wear(part.attachment.id, !active)}
+                      >
+                        {accessoryLabel(part.attachment.id, part.name)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
         {m.entry.rig.variants?.hands && (
           <div className="inspector-control-group">
             <span className="inspector-field-label">肢体挂载 · 团团手</span>
@@ -1618,6 +1884,23 @@ export function Workshop() {
               <span className="tool-label">分享</span>
             </Action>
             <i />
+            <Action
+              id="toggle-render-mode"
+              title="切换 SVG / Canvas2D 实时渲染器"
+              onPress={() => {
+                m.renderMode = m.renderMode === "svg" ? "canvas" : "svg";
+                m.changed(
+                  m.renderMode === "canvas"
+                    ? "已切换为无 DOM Canvas2D 渲染器"
+                    : "已切换为 SVG + WebGL2 渲染器",
+                );
+              }}
+            >
+              <Layers size={14} />
+              <span className="tool-label">
+                {m.renderMode === "canvas" ? "Canvas2D" : "SVG"}
+              </span>
+            </Action>
             <Action
               title="挂载调试"
               onPress={() => {

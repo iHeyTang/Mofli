@@ -1,7 +1,7 @@
 import {blendMountFrames} from "./attachments.js";
 import type { SvgResource } from "./resources.js";
 import { identity2D, type Affine2D, type Vec3 } from "./bindings.js";
-import type { Frame, Shape, SurfaceMaterial } from "./index.js";
+import type { FaceTelemetry, Frame, Shape, SurfaceMaterial } from "./index.js";
 const num = /-?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][+-]?\d+)?/g;
 function interpolate(
   a: string | number,
@@ -162,7 +162,10 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
   for (const next of b.resources ?? []) {
     const old = previous.get(next.id);
     previous.delete(next.id);
-    if (old?.kind === "mask" && next.kind === "mask")
+    if (
+      (old?.kind === "mask" && next.kind === "mask") ||
+      (old?.kind === "clipPath" && next.kind === "clipPath")
+    )
       resources.push({
         ...next,
         shapes: blendFrames(
@@ -206,6 +209,27 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
         }
       : (b.palette ?? a.palette);
   const surface = blendSurface(a.surface, b.surface, k);
+  const lerpN = (x: number, y: number) => x + (y - x) * k;
+  const face: FaceTelemetry | undefined =
+    a.face && b.face
+      ? {
+          openLeft: lerpN(a.face.openLeft, b.face.openLeft),
+          openRight: lerpN(a.face.openRight, b.face.openRight),
+          smileLeft: lerpN(a.face.smileLeft, b.face.smileLeft),
+          smileRight: lerpN(a.face.smileRight, b.face.smileRight),
+          heartLeft: lerpN(a.face.heartLeft, b.face.heartLeft),
+          heartRight: lerpN(a.face.heartRight, b.face.heartRight),
+          tiltLeft: lerpN(a.face.tiltLeft, b.face.tiltLeft),
+          tiltRight: lerpN(a.face.tiltRight, b.face.tiltRight),
+          lookX: lerpN(a.face.lookX, b.face.lookX),
+          lookY: lerpN(a.face.lookY, b.face.lookY),
+          pupilScale: lerpN(a.face.pupilScale, b.face.pupilScale),
+          scaleX: lerpN(a.face.scaleX, b.face.scaleX),
+          scaleY: lerpN(a.face.scaleY, b.face.scaleY),
+          alpha: lerpN(a.face.alpha, b.face.alpha),
+          mood: k < 0.5 ? a.face.mood : b.face.mood,
+        }
+      : (b.face ?? a.face);
   return {
     ...(resources.length ? { resources } : {}),
     ...(surface ? { surface } : {}),
@@ -219,6 +243,8 @@ export function blendFrames(a: Frame, b: Frame, k: number): Frame {
     ...(b.input?{input:b.input}:{}),
     ...(b.audio?{audio:b.audio}:{}),
     ...(b.propState?{propState:b.propState}:{}),
+    ...(face?{face}:{}),
+    ...(b.nativeEyes?{nativeEyes:b.nativeEyes}:{}),
     bounds,
     anchors:
       a.anchors.length === b.anchors.length

@@ -2,6 +2,7 @@ import {
   clamp,
   type Affine2D,
   type AudioSignal,
+  type BodyPhysicsState,
   type HandPoseGuide,
   type HandZoneTarget,
   type InputActivityState,
@@ -367,6 +368,7 @@ export interface PawsMountInput {
   input?: Readonly<InputActivityState>;
   handGuide?: Readonly<HandPoseGuide>;
   propReaction?: Readonly<ResolvedPropReaction>;
+  bodyPhysics?: Readonly<BodyPhysicsState>;
 }
 
 const smoothstep = (e0: number, e1: number, x: number) => {
@@ -470,6 +472,36 @@ export function renderPawsMount(input: PawsMountInput): PawsLayerOutput {
       // Subtle drag inertia
       sideOut += -input.drag.x * side * 0.14;
       down += -input.drag.y * 0.12;
+
+      // Active locomotion paw embodiment (100% continuous scalar-driven: smooth floor brace, airborne lift & stride)
+      const bp = input.bodyPhysics;
+      if (bp?.active) {
+        const a = clamp(bp.airborne, 0, 1);
+        const floorDepth = bp.contacts.reduce(
+          (max, c) => (c.ny > 0.8 && Math.abs(c.nx) < 0.4 ? Math.max(max, c.depth) : max),
+          0,
+        );
+        // Smooth ground brace weight driven purely by squash & floor contact (zero phase-switch snapping!)
+        const brace = clamp(Math.max(0, bp.squash) * 4.2 + floorDepth * 0.65, 0, 1) * (1 - a);
+        if (brace > 0.005) {
+          sideOut += 0.14 * brace;
+          down += 0.095 * brace;
+          tilt -= 0.16 * brace;
+        }
+        if (a > 0.005) {
+          sideOut += 0.16 * a - bp.locomotionStride * side * 0.11 * a;
+          down -= 0.34 * a;
+          tilt += 0.42 * a;
+          elongate += 0.08 * a;
+        }
+        if (a < 0.25 && Math.abs(bp.locomotionStride) > 0.05) {
+          const s = Math.abs(bp.locomotionStride) * (1 - a * 4);
+          const step = Math.max(0, Math.sin(input.time * 14 + (side < 0 ? 0 : Math.PI)));
+          down -= step * 0.16 * s;
+          forward += step * 0.08 * s;
+          tilt += step * 0.18 * s;
+        }
+      }
     }
 
     return { sideOut, down, forward, tilt, elongate };

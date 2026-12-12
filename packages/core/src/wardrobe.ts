@@ -121,8 +121,8 @@ function applySwapTransform(
 ): Shape {
   const prevOpacity = Number(shape.attrs.opacity ?? 1);
   const nextOpacity = Math.round(prevOpacity * tr.alpha * 1000) / 1000;
-  // Preserve mask alignment (e.g. body.surface face-mask decals) by animating opacity only
-  if (shape.mask) {
+  // Preserve mask/clipPath alignment (e.g. body.surface decals or clipped eyes) by animating opacity only
+  if (shape.mask || shape.clipPath) {
     return {
       ...shape,
       attrs: { ...shape.attrs, opacity: nextOpacity },
@@ -356,6 +356,7 @@ export class WardrobeController {
       const baseIds = new Set(frame.shapes.map((s) => s.id));
       const slotRank = new Map(Object.keys(frame.slots ?? {}).map((k, i) => [k, i]));
       const extraInsertions: { slot: string; shape: Shape }[] = [];
+      const extraExitResources: NonNullable<Frame["resources"]> = [];
 
       for (const ex of liveExiting) {
         const dt = time - ex.exitedAt;
@@ -372,6 +373,11 @@ export class WardrobeController {
           const single = composeAttachments(frame, [tempInstance], time, dynamics);
           const origin = mountOrigin(frame.mounts?.[ex.instance.attachment.mount]);
           const prefix = `attachment-${tempInstance.id}-`;
+          for (const res of single.resources ?? []) {
+            if (res.id.startsWith(prefix)) {
+              extraExitResources.push(res);
+            }
+          }
           for (const s of single.shapes) {
             if (!baseIds.has(s.id) && s.id.startsWith(prefix)) {
               extraInsertions.push({
@@ -403,7 +409,13 @@ export class WardrobeController {
         }
         // Preserve slotRank readability for debugging while keeping frame metadata intact
         void slotRank;
-        out = { ...out, shapes: merged };
+        out = {
+          ...out,
+          ...(extraExitResources.length
+            ? { resources: [...(out.resources ?? []), ...extraExitResources] }
+            : {}),
+          shapes: merged,
+        };
       }
     }
 

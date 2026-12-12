@@ -526,3 +526,117 @@ test("Autonomous idle glancing and mutual eye-contact star triggers work cleanly
   }
   assert.ok(organicContacts >= 1, `4 idling pets naturally make eye contact at least once in 24s (got ${organicContacts})`);
 });
+
+test("Active locomotion embodiment (setLocomotion & hop) produces crouch anticipation, forward-leaning airborne stretch, bottom-squash landing, gaze lead, and paw tuck", () => {
+  const tracker = new BodyPhysicsTracker();
+
+  // 1. Crouch anticipation: eases smoothly in (no 1-frame snap), settles down, widens, flattens bottom, looks ahead
+  tracker.setLocomotion({ phase: "crouch", intensity: 0.9, facing: 1 }, 1.0);
+  const crouchStart = tracker.sample(1.008);
+  const crouch = tracker.sample(1.1);
+  assert.ok(crouchStart.squash < crouch.squash * 0.4, "crouch eases smoothly in rather than snapping on frame 1");
+  assert.equal(crouch.locomotionPhase, "crouch");
+  assert.ok(crouch.offsetY > 0.04, "crouch lowers body");
+  assert.ok(crouch.squash > 0.08, "crouch widens body");
+  assert.ok(crouch.contacts.some((c) => c.ny > 0.9 && c.depth > 0.2), "crouch flattens bottom against floor");
+  assert.ok(crouch.locomotionLookX > 0.4, "crouch looks toward jump target");
+
+  // 2. Airborne active hop moving right (+vx, -vy): blends smoothly out of crouch (zero takeoff snap!),
+  // leans FORWARD (+roll) while passive drag leans backward (-roll), and stretches vertically
+  const passiveDrag = new BodyPhysicsTracker();
+  passiveDrag.feedMotion({ vx: 2.0, vy: 0 }, 1.15);
+  const dragState = passiveDrag.sample(1.17);
+
+  const preTakeoff = tracker.sample(1.149);
+  tracker.setLocomotion({ vx: 2.0, vy: -1.6, grounded: false, phase: "airborne", facing: 1 }, 1.15);
+  const takeoffFrame1 = tracker.sample(1.16);
+  assert.ok(
+    Math.abs(takeoffFrame1.squash - preTakeoff.squash) < 0.06 &&
+      Math.abs(takeoffFrame1.rollDeg - preTakeoff.rollDeg) < 3.5,
+    "takeoff unwinds smoothly out of crouch without a 1-frame teleport snap",
+  );
+  const air = tracker.sample(1.26);
+  assert.equal(air.locomotionPhase, "airborne");
+  assert.ok(air.airborne > 0.85);
+  assert.ok(air.rollDeg > 8 && dragState.rollDeg < -8, "active hop leans forward while passive drag leans backward");
+  assert.ok(air.squash < -0.1, "fast upward takeoff stretches vertically");
+  assert.ok(air.locomotionLookX > 0.5 && air.locomotionLookY < -0.3, "airborne gaze anticipates upward-right trajectory");
+
+  // 3. Touchdown (airborne -> grounded): blends smoothly into bottom floor cushion, carries roll momentum, then elastically rebounds!
+  const preLand = tracker.sample(1.349);
+  tracker.setLocomotion({ vx: 0, vy: 0, grounded: true }, 1.35);
+  const landFrame1 = tracker.sample(1.36);
+  assert.ok(
+    Math.abs(landFrame1.rollDeg - preLand.rollDeg) < 5.5 &&
+      Math.abs(landFrame1.squash - preLand.squash) < 0.08,
+    "touchdown carries momentum smoothly without snapping roll or squash in 1 frame",
+  );
+  const landPeak = tracker.sample(1.44);
+  const landRebound = tracker.sample(1.62);
+  assert.ok(landPeak.contacts.some((c) => c.ny > 0.9 && c.depth > 0.15), "landing creates bottom floor squish contact");
+  assert.ok(landPeak.squash > 0.06, "landing squashes body elastically at impact peak");
+  assert.ok(landRebound.squash < 0, "2-beat elastic mochi landing gently rebounds taller before settling");
+
+  // 4. Self-contained 3-beat directional hop() works inside a fixed container + lifts paws + validates in SequencePlayer
+  const pawsSkin = { ...doughSkin, variants: { ...(doughSkin.variants ?? {}), hands: "paws" } };
+  const engine = new PetEngine(bloubRig, pawsSkin);
+  const restFrame = engine.sample(0.5);
+  const restPaw = restFrame.shapes.find((s) => s.id === "limb-left-paw");
+  assert.ok(restPaw);
+
+  engine.hop({ dx: 0.95, height: 1.1, duration: 0.56 }, 1.0);
+  const hopCrouch = engine.sample(1.06);
+  const hopApex = engine.sample(1.27);
+  const hopLand = engine.sample(1.48);
+  const hopDone = engine.sample(1.72);
+
+  const pawY = (shape) => shape.transform[5];
+  const bodyCenterY = (frame) => {
+    const p = frame.shapes.find((s) => s.id === "paper-body");
+    const nums = String(p.attrs.d).match(/-?\d+(?:\.\d+)?/g).map(Number);
+    let minY = Infinity, maxY = -Infinity;
+    for (let i = 1; i < nums.length; i += 2) {
+      if (nums[i] < minY) minY = nums[i];
+      if (nums[i] > maxY) maxY = nums[i];
+    }
+    return (minY + maxY) / 2;
+  };
+
+  assert.ok(bodyCenterY(hopApex) < bodyCenterY(hopCrouch) - 18, "hop lifts body cleanly at apex vs crouch");
+  const restPawRelY = pawY(restPaw) - bodyCenterY(restFrame);
+  const apexPawRelY = pawY(hopApex.shapes.find((s) => s.id === "limb-left-paw")) - bodyCenterY(hopApex);
+  assert.ok(apexPawRelY < restPawRelY - 12, "paws lift joyfully relative to body in mid-air");
+  assert.ok(bodyCenterY(hopLand) > bodyCenterY(hopApex) + 18, "body descends cleanly to landing");
+  assert.ok(Math.abs(bodyCenterY(hopDone) - bodyCenterY(restFrame)) < 6, "body settles cleanly back to rest after hop");
+
+  // 4.5 Even when pointer/idle gaze is staring hard LEFT, jumping RIGHT turns the pet's eyes clearly RIGHT!
+  const gazeEngine = new PetEngine(bloubRig, doughSkin, { pose: { state: 0 } });
+  gazeEngine.handle({ type: "attention", value: 1 }, 0.1);
+  gazeEngine.handle({ type: "look", value: { x: -1, y: 0 } }, 0.1);
+  const staringLeft = gazeEngine.sample(0.6);
+  assert.ok(staringLeft.face.lookX < -0.5, "baseline pointer stares left");
+  gazeEngine.setLocomotion({ vx: 2.0, vy: -1.5, grounded: false, phase: "airborne", facing: 1 }, 0.65);
+  const jumpingRight = gazeEngine.sample(0.78);
+  assert.ok(
+    jumpingRight.face.lookX > 0.4 && jumpingRight.face.lookY < -0.15,
+    "jumping up-right overrides stale leftward gaze so eyes look up-right along jump trajectory",
+  );
+
+  // SequencePlayer supports declarative hop choreography
+  const player = new SequencePlayer();
+  const dispatched = [];
+  player.play(
+    {
+      id: "hop-choreo",
+      steps: [
+        { type: "hop", dx: -0.9, height: 1.0 },
+        { type: "wait", duration: 0.6 },
+        { type: "hop", dx: 0.9, height: 1.0 },
+      ],
+    },
+    0,
+  );
+  player.advance(0.0, (step) => dispatched.push(step));
+  player.advance(0.65, (step) => dispatched.push(step));
+  assert.equal(dispatched.filter((s) => s.type === "hop").length, 2);
+});
