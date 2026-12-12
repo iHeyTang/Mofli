@@ -1,5 +1,31 @@
 # @mofli/studio
 
+## 0.6.0
+
+### Minor Changes
+
+- Add custom declarative eyes, active locomotion embodiment, multi-color body gradients & parametric surface materials, DOM-free Canvas2D/OffscreenCanvas rendering, AI incremental patch protocol, multi-track BehaviorMixer, flexible bone chains, custom signals, and engine snapshot/restore:
+
+  - **@mofli/core**:
+    - Add custom eyes architecture (`face.eyes` mount/slot, `replacesEyes`, `eyeRig` with `autoBlink: "clip" | "squash" | "fade" | "none"`, `clipTo`, `moods`, `mirrorX`, `FaceTelemetry`, `variants.eyes = "none"`) and preserve all attachment-scoped resources (including `linearGradient`/`radialGradient` paints) during `WardrobeController` exit transitions.
+    - Add active locomotion embodiment (`setLocomotion`, `hop`) with crouch anticipation, airborne stretch/lean, gaze lead, paw tuck, and landing squash.
+    - Add multi-color `Skin.surface` gradients (`linear`/`radial`, multi-stop) and parametric GPU material controls (`fluff`, `detail`, `sheen`, `shading`, `outlineWidth`, `outlineColor`) plus OffscreenCanvas WebGL2 fallback.
+    - Add DOM-free `@mofli/core/canvas` renderer (`createCanvasRenderer`, `renderSpriteSheet` with Sprite Atlas metadata), unified pluggable `FrameRenderer` (`createPet({ renderer: "svg" | "canvas" | FrameRenderer })`, `createCanvasFrameRenderer`, DOM-free `hitTestFrame` / `hitTestFrameAttachment` / `getFrameMountPoint`), and SVG `WeakMap` attribute diff caching.
+    - Add AI incremental patch protocol (`describeCreature`, `applyBundlePatch`, `buildAiPatchPrompt`, `MOFLI_JSON_SCHEMAS.bundlePatch`), custom runtime signals (`setSignal`/`clearSignals`/`getSignals`, `custom.<name>`, `lerp`/`smoothstep`/`step`, linear-RGB `mixColor`), multi-segment flexible bone `chain` (`solveBoneChainRibbon`) + node-level gradients / `fill-rule` / `stroke-dasharray` / `stroke-dashoffset`, multi-track blended `BehaviorMixer` (`playLayer`/`stopLayer`/`setLayerWeight`/`getLayers`, cubic-bezier easings, `loop`/`pingpong`, `fadeIn`/`fadeOut`, `override`/`additive`), deterministic `sampleTimeline()`, and full `PetEngine.snapshot()` / `restore()`.
+  - **@mofli/grove**:
+    - Expose generic overlay motion channels (`lift`, `sway`, `tilt`, `squash`) on `bloubRig` for multi-track `BehaviorMixer` blending.
+    - Ship 6 pure-JSON declarative custom eye packs (`eyes-sparkle`, `eyes-cat`, `eyes-button`, `eyes-star`, `eyes-visor`, `eyes-kaomoji`) and 3 flexible bone-chain / signal accessories (`kitsune-tail`, `flowing-ribbon`, `signal-antenna`), bringing Grove to 76 total attachments.
+    - Support multi-color matte SVG and WebGL2 GPU body gradients + parametric material shading on `bloubRig` and `paws-mount`.
+  - **@mofli/studio**:
+    - Add custom eyes picker, OKLCH color-wheel sequential gradient editor, parametric surface material sliders, live `SVG / Canvas` renderer switcher in Workshop and Playground, AI incremental Patch dialog, and Sprite Sheet + Atlas JSON export on `/project`.
+    - Upgrade `/playground` with multi-track `BehaviorMixer` interactive lab, active hopping demos, `custom.energy` signal slider with one-click flexible chain accessories, and live engine `snapshot()` / `restore()`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @mofli/core@0.6.0
+  - @mofli/grove@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes
